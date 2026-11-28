@@ -96,6 +96,24 @@ async function checkRenderedText(pages, { collisions = false } = {}) {
         }
         glyphs.push({ name, lines });
       }
+      for (const layer of slide.querySelectorAll('.data-layer')) {
+        const box=layer.getBoundingClientRect();
+        const marks=[...layer.querySelectorAll('svg text, .data-table td, .data-table th')];
+        const measured=[];
+        for(const mark of marks){
+          const range=document.createRange();range.selectNodeContents(mark);
+          const lines=[...range.getClientRects()];
+          if(lines.some(r=>r.left<box.left-1||r.right>box.right+1||r.top<box.top-1||r.bottom>box.bottom+1))
+            issues.push(`${slide.id}/${layer.dataset.layer}: data label exceeds its frame`);
+          if(collisions && lines.some(a=>measured.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1
+              &&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)))
+            issues.push(`${slide.id}/${layer.dataset.layer}: data labels collide`);
+          measured.push(...lines);
+        }
+        if(collisions && measured.some(a=>glyphs.some(g=>g.lines.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1
+            &&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1))))
+          issues.push(`${slide.id}/${layer.dataset.layer}: data labels collide with page text`);
+      }
     }
     return issues;
   }, collisions);

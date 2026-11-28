@@ -63,22 +63,33 @@
     return typeof url === 'string' && url.length <= maxImage * 4 / 3 + 128
       && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url);
   }
+  function goodData(value, entry, box) {
+    try {
+      const data=JSON.parse(value),style=box ? {...entry.dataStyle,width:box[2]*16,height:box[3]*9} : entry.dataStyle;
+      return typeof value === 'string' && [...value].length <= entry.limit
+        && DeckData.valid(data, entry.kind) && DeckData.fits(data,style);
+    } catch {return false;}
+  }
   function validate(candidate) {
     if (!record(candidate) || candidate.version !== 1 || candidate.base !== model.base || !record(candidate.pages)
         || Object.keys(candidate).some(k => !['version', 'base', 'pages'].includes(k))) return false;
     return Object.entries(candidate.pages).every(([id, patch]) => {
       if (!own(model.pages, id) || !record(patch)) return false;
       const pageModel = model.pages[id];
-      return Object.entries(patch).every(([kind, items]) => {
+      const validPatch = Object.entries(patch).every(([kind, items]) => {
         if (!record(items)) return false;
         if (kind === 'boxes') return Object.entries(items).every(([layer, box]) => own(pageModel.boxes, layer) && goodBox(box));
         if (kind !== 'slots' && kind !== 'images') return false;
         return Object.entries(items).every(([slot, value]) => {
           const entry = pageModel.layers.find(x => x.slot === slot);
           return kind === 'slots' ? entry?.kind === 'text' && goodText(value, entry)
+            || ['chart','table'].includes(entry?.kind) && goodData(value, entry)
             : entry?.kind === 'image' && goodImage(value);
         });
       });
+      return validPatch && pageModel.layers.filter(entry=>['chart','table'].includes(entry.kind)).every(entry=>
+        goodData(patch.slots?.[entry.slot] ?? pageModel.slots[entry.slot],entry,
+          patch.boxes?.[entry.layer] || pageModel.boxes[entry.layer]));
     });
   }
 
@@ -123,6 +134,12 @@
       if (entry.kind === 'image') {
         const url = patch.images?.[entry.slot] || originals.get(node);
         if (node.getAttribute('src') !== url) node.src = url;
+        continue;
+      }
+      if (['chart','table'].includes(entry.kind)) {
+        const box = patch.boxes?.[entry.layer] || boxes[entry.layer];
+        DeckData.paint(node, JSON.parse(patch.slots?.[entry.slot] ?? slots[entry.slot]),
+          {...entry.dataStyle, width:box[2]*16, height:box[3]*9});
         continue;
       }
       const text = patch.slots?.[entry.slot] ?? slots[entry.slot];
@@ -173,6 +190,14 @@
     const textarea = byId('slot-text');
     textarea.hidden = entry?.kind !== 'text';
     byId('replace-image').hidden = entry?.kind !== 'image';
+    byId('data-editor').hidden = !['chart','table'].includes(entry?.kind);
+    if (['chart','table'].includes(entry?.kind)) {
+      DeckData.form(byId('data-grid'), JSON.parse(saved().slots?.[selectedSlot] ?? spec().slots[selectedSlot]), entry.kind, value=>{
+        if(!goodData(value,entry,boxOf(entry.layer))) throw new Error('数据无效或超出此版式容量。');
+        remember(); (editable().slots ||= {})[selectedSlot]=value;
+        showSlide(page()); persist(); warning();
+      });
+    }
     if (entry?.kind === 'text') {
       textarea.maxLength = entry.limit;
       textarea.value = saved().slots?.[selectedSlot] ?? spec().slots[selectedSlot];
@@ -193,7 +218,7 @@
     byId('previous').disabled = active === 0;
     byId('next').disabled = active === articles.length - 1;
     options(byId('layer-select'), Object.keys(spec().boxes).map(id => [id, friendly(id)]), '选择或点击图层');
-    options(byId('slot-select'), spec().layers.map(item => [item.slot, friendly(item.slot)]), '选择文字或图片');
+    options(byId('slot-select'), spec().layers.map(item => [item.slot, friendly(item.slot)]), '选择文字、图片或数据');
     selectedLayer = selectedSlot = '';
     typing = '';
     refreshInspector();
@@ -210,10 +235,17 @@
 
   function updateBox(box, save = true) {
     if (!selectedLayer || !goodBox(box)) return false;
+    const dataEntry=spec().layers.find(entry=>entry.layer===selectedLayer && ['chart','table'].includes(entry.kind));
+    if(dataEntry && !DeckData.fits(JSON.parse(saved().slots?.[dataEntry.slot] ?? spec().slots[dataEntry.slot]),
+        {...dataEntry.dataStyle,width:box[2]*16,height:box[3]*9})) {
+      boxInputs.forEach((input,i)=>{input.value=boxOf(selectedLayer)[i];});
+      status('图表区域过小，已保留原位置与字号'); return false;
+    }
     if (box.every((value, i) => value === boxOf(selectedLayer)[i])) return false;
     if (save) remember();
     (editable().boxes ||= {})[selectedLayer] = box;
     setBox(findLayer(page(), selectedLayer), box);
+    if (spec().layers.some(entry=>entry.layer===selectedLayer && ['chart','table'].includes(entry.kind))) showSlide(page());
     setBox(outline, box);
     boxInputs.forEach((input, i) => { input.value = box[i]; });
     if (save) { persist(); warning(); }

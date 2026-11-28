@@ -72,7 +72,7 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 
 Open `first-draft/deck.html`. The single-file HTML remains editable offline; direct in-page PPTX/PDF downloads require the local editor.
 
-**Export scope:** native text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. Native tables and data-linked charts are not integrated into the standard exporter. A visually editable chart made of shapes is not a data-linked PowerPoint chart. [Production and limits](ppt-design-system/references/workflow.en.md#produce-and-edit-a-complete-deck)
+**Export scope:** native text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. This experimental branch also integrates small native tables and data-linked bar/line charts into the same editor/export path, plus optional fitting among reviewed recipe variants. [Trial usage and limits](ppt-design-system/references/composition-fit.en.md) · [Production and limits](ppt-design-system/references/workflow.en.md#produce-and-edit-a-complete-deck)
 
 ## Use stories and reviewed examples
 

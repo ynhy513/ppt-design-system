@@ -39,6 +39,11 @@
   <select id="slot-select"></select>
   <label for="slot-text" class="sr-only">文字</label>
   <textarea id="slot-text" rows="4" hidden></textarea>
+  <fieldset id="data-editor" hidden>
+    <legend>图表与表格数据</legend>
+    <p>修改现有行列后点“应用数据”。图表随数据更新，独立结论文字需同步调整；空数值表示缺失。</p>
+    <div id="data-grid"></div>
+  </fieldset>
   <button type="button" id="replace-image" hidden>换图</button>
   <input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden>
   <div class="inspector-footer">

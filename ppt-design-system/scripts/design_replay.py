@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 from jsonschema import ValidationError, validate
 from PIL import Image
+from data_layers import parse_data, render_data
 
 SCHEMA = Path(__file__).resolve().parents[1] / "references/design-system.schema.json"
 FIELDS = {
@@ -22,10 +23,13 @@ FIELDS = {
     "line": ({"points", "stroke", "weight"}, {"arrow"}),
     "curve": ({"points", "stroke", "weight"}, {"arrow"}),
     "motif": ({"box", "motif"}, {"paint", "bindings"}),
+    "chart": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "palette", "chart_type"}, set()),
+    "table": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "header_fill"}, set()),
 }
 TOKEN_GROUPS = {
     "fill": "colors", "ink": "colors", "stroke": "colors", "type": "type",
     "radius": "radii", "weight": "strokes",
+    "header_fill": "colors",
 }
 PAGE_FIELDS = {"id", "role", "pattern", "focus", "density", "weight", "slots"}
 
@@ -87,6 +91,10 @@ def check_layers(layers, system, motif_slots=None):
             require(("slot" in layer) != ("asset" in layer), f"Supply a fixed asset or image slot on {identifier}")
             if "asset" in layer:
                 require(layer["asset"] in system.get("fixed_assets", {}), f"Unknown fixed image on {identifier}")
+        if kind in {"chart", "table"}:
+            require(not inside_motif, f"Data layers are top-level only: {identifier}")
+            require(all(name in system["tokens"]["colors"] for name in layer.get("palette", [])),
+                    f"Unknown chart palette token on {identifier}")
         if "slot" in layer:
             name = layer["slot"]
             require(name not in slots, f"Unavailable or repeated slot: {name}")
@@ -117,6 +125,8 @@ def check_layers(layers, system, motif_slots=None):
 def used_tokens(layers, system, paint=None):
     paint = paint or {}
     for layer in layers:
+        for name in layer.get("palette", []):
+            yield f"colors.{name}"
         for field, group in TOKEN_GROUPS.items():
             if field in layer:
                 name = layer[field]
@@ -243,6 +253,13 @@ def check_plan(plan, system, contracts, *, partial=False):
         for name, value in page["slots"].items():
             require(isinstance(value, str) and (0 < len(value.strip()) <= 600 or (name in underlines and value == "")),
                     f"Invalid slot {name} on {identifier}")
+            if slots[name] in {"chart", "table"}:
+                data = parse_data(value, slots[name])
+                layer = next(x for x in system["patterns"][pattern]["layers"] if x.get("slot") == name)
+                if slots[name] == "chart":
+                    require(len(layer["palette"]) >= len(data["series"]), f"Insufficient series colors on {identifier}")
+                    require(layer["chart_type"] != "line" or len(data["categories"]) >= 2,
+                            f"Line chart needs two categories on {identifier}")
         for name, layer in underlines.items():
             fragment = page["slots"][name]
             if not fragment:
@@ -352,6 +369,8 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
                 url = image_url(slots[layer["slot"]])
             return (f'<img {attr} src="{url}" alt="" style="{pos};object-fit:{layer["fit"]};'
                     f'object-position:{image_x}% {image_y}%;border-radius:{radius}">')
+        if kind in {"chart", "table"}:
+            return render_data(layer, system, slots[layer["slot"]])
         bindings = layer.get("bindings", {})
         component_slots = {inner: slots[outer] for inner, outer in bindings.items()}
         if bindings:
@@ -387,6 +406,8 @@ article{position:relative;container-type:inline-size;width:min(100%,1200px);aspe
 .backdrop{position:absolute;inset:0;width:100%;height:100%;display:block}
 .text{display:flex;align-items:center}.text span{display:block;width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .motif{container-type:inline-size}
+.data-table th{font-weight:700}.data-table td,.data-table th{overflow-wrap:anywhere;text-align:left}
+.data-alternative{position:absolute!important;inline-size:1px!important;block-size:1px!important;clip-path:inset(50%);overflow:hidden}
 @media print{article{margin:0;width:100%;break-after:page}}
 </style><main>""" + "\n".join(cards) + "</main></html>\n")
 

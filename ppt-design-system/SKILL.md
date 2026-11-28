@@ -37,6 +37,8 @@ Run the first match against the manuscript's actual relationships. For gaps, rep
 
 When two layouts are viable, compare the same copy in both. Use the compile report's density and slot usage to locate the trade-off, then inspect wrapping, reading order and type scale in both renders. For a tight fit, consider regrouping, splitting a page or adjusting a production slot before reducing inherited type sizes.
 
+For source-specific recipe reviews, optional bounded fitting among existing reviewed variants, or small native data exhibits, read [reviewed compositions and data layers](references/composition-fit.en.md). Keep the first-match gap, frozen pack and same-copy renders; a technical fit does not establish visual preference. This branch's fitting and data-layer additions are experimental.
+
 Recheck [image roles](references/image-roles.en.md) against the new manuscript. A photo slot may deserve a different treatment when the same layout supports a different story. Record the intended role and placement in the storyboard before sourcing or extending.
 
 When the manuscript needs a linear flow, a hierarchy, or a cycle that the reference pack cannot express, use the [standard structural components](references/structural-components.en.md) as the first extension candidate. Choose the topology from the relationship in the manuscript, map the component to reviewed style tokens, and bind it as a shared motif in the working copy. Keep the strict gap and record the structural component as an extension.

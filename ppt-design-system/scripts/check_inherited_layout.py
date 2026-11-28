@@ -43,7 +43,7 @@ def check_inherited_layout(source, production, review):
             expected = binding.get("box", before.get(key)) if key == "box" else before.get(key)
             if expected != after.get(key):
                 errors.append(f"{identifier} → {target}: {key} {expected} → {after.get(key)}")
-        if before["kind"] == after["kind"] == "text":
+        if before["kind"] == after["kind"] and before["kind"] in {"text", "chart", "table"}:
             expected = source["tokens"]["type"][before["type"]]
             if "size" in binding:
                 require(0 < binding["size"] <= expected["size"], f"{identifier}: reviewed size must fit the source scale")
@@ -58,6 +58,17 @@ def check_inherited_layout(source, production, review):
                 errors.append(f"{identifier} → {target}: tracking changed")
             if source["tokens"]["colors"][before["ink"]] != production["tokens"]["colors"][after["ink"]]:
                 errors.append(f"{identifier} → {target}: text color changed")
+        if before["kind"] == after["kind"] and before["kind"] in {"chart", "table"}:
+            if before.get("chart_type") != after.get("chart_type"):
+                errors.append(f"{identifier}: chart type changed")
+            old_colors = [source["tokens"]["colors"][x] for x in before.get("palette", [])]
+            new_colors = [production["tokens"]["colors"][x] for x in after.get("palette", [])]
+            if old_colors != new_colors:
+                errors.append(f"{identifier}: series colors changed")
+            for field in ("fill", "stroke", "header_fill", "weight"):
+                group = TOKEN_GROUPS[field]
+                if source["tokens"][group].get(before.get(field)) != production["tokens"][group].get(after.get(field)):
+                    errors.append(f"{identifier}: {field} changed")
         if before["kind"] == after["kind"] and before["kind"] in {"box", "image", "line", "curve"}:
             for field in ("fill", "stroke", "radius", "weight"):
                 group = TOKEN_GROUPS[field]

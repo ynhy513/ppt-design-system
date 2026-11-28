@@ -69,7 +69,7 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 
 标准导出的原生表格与数据联动图表尚未接入；形状图表不等于能改数据自动更新的图表。
 
-PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段三次 Bézier 自由曲线和组件分组。原生表格和数据图表尚未接入。另存的单文件 HTML 可离线继续编辑，页面内直接下载 PPTX 和 PDF 需要启动本机编辑入口。 [输出范围与复核](ppt-design-system/references/workflow.md#制作并编辑整套演示)
+PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段三次 Bézier 自由曲线和组件分组。本试验分支还把小型原生表格、带数据的条形图和折线图接入同一编辑与导出路径，并提供已审阅配方之间的有限重试。另存的单文件 HTML 可离线继续编辑，页面内直接下载 PPTX 和 PDF 需要启动本机编辑入口。[试验用法与限制](ppt-design-system/references/composition-fit.md) · [输出范围与复核](ppt-design-system/references/workflow.md#制作并编辑整套演示)
 
 ## 使用案例
 

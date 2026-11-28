@@ -1,0 +1,235 @@
+"""Small, data-bound chart/table layers shared by HTML and native PowerPoint."""
+
+from html import escape
+import json
+from math import ceil, floor, isfinite, log10
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def parse_data(value, kind):
+    def pairs(items):
+        result = {}
+        for key, item in items:
+            require(key not in result, f"Duplicate data key: {key}")
+            result[key] = item
+        return result
+
+    data = json.loads(value, object_pairs_hook=pairs)
+    require(isinstance(data, dict), "Expected a data object")
+    def label(text, maximum=40):
+        return (isinstance(text, str) and bool(text.strip()) and len(text) <= maximum
+                and not text.startswith("=") and not any(ord(c) < 32 for c in text))
+    if kind == "chart":
+        require(data.keys() == {"categories", "series", "unit"}, "Chart needs categories, series and unit")
+        cats, series = data["categories"], data["series"]
+        require(isinstance(cats, list) and 1 <= len(cats) <= 6 and all(label(x, 30) for x in cats)
+                and len(set(cats)) == len(cats), "Chart needs 1–6 unique short category labels")
+        require(isinstance(series, list) and 1 <= len(series) <= 2, "Chart supports 1–2 series")
+        require(isinstance(data["unit"], str) and len(data["unit"]) <= 16
+                and not any(ord(c) < 32 for c in data["unit"]), "Invalid chart unit")
+        names = []
+        for item in series:
+            require(isinstance(item, dict) and item.keys() == {"name", "values"}
+                    and label(item["name"]), "Invalid series")
+            names.append(item["name"])
+            values = item["values"]
+            require(isinstance(values, list) and len(values) == len(cats), "Series/category length mismatch")
+            require(all(v is None or type(v) in (int, float) and isfinite(v) and 0 <= v <= 1e12
+                        for v in values), "Chart values must be finite, nonnegative numbers or null")
+            require(any(v is not None for v in values), "A series cannot be entirely missing")
+            require(data["unit"] != "%" or all(v is None or v <= 100 for v in values),
+                    "Percent data uses 0–100 values")
+        require(len(set(names)) == len(names), "Series names must be unique")
+    else:
+        require(kind == "table" and data.keys() == {"headers", "rows"}, "Table needs headers and rows")
+        headers, rows = data["headers"], data["rows"]
+        require(isinstance(headers, list) and 2 <= len(headers) <= 4 and all(label(x) for x in headers)
+                and len(set(headers)) == len(headers), "Table needs 2–4 unique headers")
+        require(isinstance(rows, list) and 1 <= len(rows) <= 6 and all(
+            isinstance(row, list) and len(row) == len(headers) and all(label(x, 120) for x in row)
+            for row in rows), "Table needs 1–6 complete rows of text; use an explicit missing marker")
+    return data
+
+
+def axis_max(data):
+    if data["unit"] == "%":
+        return 100
+    largest = max(v for s in data["series"] for v in s["values"] if v is not None)
+    step = 10 ** floor(log10(largest)) if largest else 1
+    return max(1, ceil(largest / step) * step)
+
+
+def config(layer, system):
+    colors = system["tokens"]["colors"]
+    style = system["tokens"]["type"][layer["type"]]
+    return {"kind": layer["kind"], "chartType": layer.get("chart_type"),
+            "width": layer["box"][2] * 16, "height": layer["box"][3] * 9,
+            "font": style["font"], "size": style["size"] * 16, "leading": style["leading"],
+            "italic": style.get("italic", False), "tracking": style.get("tracking", 0),
+            "weight": style["weight"], "ink": colors[layer["ink"]], "fill": colors[layer["fill"]],
+            "edge": colors[layer["stroke"]], "stroke": system["tokens"]["strokes"][layer["weight"]],
+            "palette": [colors[x] for x in layer.get("palette", [])],
+            "header": colors[layer.get("header_fill", layer["fill"])]}
+
+
+def render_data(layer, system, value):
+    data = parse_data(value, layer["kind"])
+    c = config(layer, system)
+    x, y, w, h = layer["box"]
+    attr = escape(json.dumps(c, ensure_ascii=False), quote=True)
+    body = table_html(data, c) if layer["kind"] == "table" else chart_html(data, c)
+    return (f'<div class="data-layer" data-layer="{layer["id"]}" data-config="{attr}" '
+            f'style="left:{x}%;top:{y}%;width:{w}%;height:{h}%;background:{c["fill"]};'
+            f'color:{c["ink"]};font:{"italic " if c["italic"] else ""}{c["weight"]} {c["size"]/16:g}cqw/{c["leading"]} {c["font"]};'
+            f'letter-spacing:{c["tracking"]}em">{body}</div>')
+
+
+def table_html(data, c, hidden=False):
+    rows = [data["headers"], *data["rows"]]
+    body = []
+    for i, row in enumerate(rows):
+        cells = ''.join(f'<{"th" if i == 0 else "td"}' + (' scope="col"' if i == 0 else '')
+                        + f' style="border:{c["stroke"]/16:g}cqw solid {c["edge"]};padding:.3em .45em">{escape(v)}</'
+                        + ('th' if i == 0 else 'td') + '>' for v in row)
+        body.append(f'<tr style="background:{c["header"] if i == 0 else c["fill"]}">{cells}</tr>')
+    return (f'<table class="{"data-alternative" if hidden else "data-table"}" '
+            'style="width:100%;height:100%;table-layout:fixed;border-collapse:collapse">'
+            f'<thead>{body[0]}</thead><tbody>{"".join(body[1:])}</tbody></table>')
+
+
+def chart_html(data, c):
+    W, H, fs = c["width"], c["height"], c["size"]
+    left, top, right, bottom = W * .29, fs * 2.7, W - fs * 3.5, H - fs * 2
+    require(right > left and bottom > top + fs * len(data["categories"]), "Chart frame is too small for its type size")
+    require(len(c["palette"]) >= len(data["series"]), "Chart needs a color for each series")
+    maximum = axis_max(data)
+    parts = []
+    def text(x, y, value, anchor="start"):
+        parts.append(f'<text x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(str(value))}</text>')
+    def line(x, y, xx, yy, color):
+        parts.append(f'<path d="M{x:g},{y:g} L{xx:g},{yy:g}" fill="none" stroke="{color}" stroke-width="{c["stroke"]:g}"/>')
+    for i, s in enumerate(data["series"]):
+        parts.append(f'<rect x="{i*W/2+fs*.25:g}" y="{fs*.4:g}" width="{fs*.7:g}" height="{fs*.7:g}" fill="{c["palette"][i]}"/>')
+        text(i * W / 2 + fs * 1.3, fs * 1.1, s["name"])
+    text(W-fs, fs*2.1, data["unit"], "end")
+    if c["chartType"] == "bar":
+        for t in range(5):
+            v = maximum * t / 4; xx = left + (right-left) * t / 4
+            line(xx, top, xx, bottom, c["edge"]); text(xx, H-fs*.35, f'{v:g}', "middle")
+        row_h = (bottom-top) / len(data["categories"])
+        for i, cat in enumerate(data["categories"]):
+            text(left-fs*.6, top+row_h*(i+.5)+fs*.35, cat, "end")
+            for j, s in enumerate(data["series"]):
+                v = s["values"][i]; bh = row_h * .65 / len(data["series"])
+                yy = top+row_h*i+row_h*.15+j*bh
+                bw = (right-left)*(v or 0)/maximum
+                if v is not None:
+                    parts.append(f'<rect x="{left:g}" y="{yy:g}" width="{bw:g}" height="{bh*.85:g}" fill="{c["palette"][j]}"/>')
+                text(left+bw+fs*.25, yy+bh*.68, "—" if v is None else f'{v:g}')
+    else:
+        require(len(data["categories"]) >= 2, "Line charts need at least two ordered categories")
+        left = fs * 2.5
+        for t in range(5):
+            yy = bottom-(bottom-top)*t/4
+            line(left, yy, right, yy, c["edge"]); text(left-fs*.5, yy+fs*.35, f'{maximum*t/4:g}', "end")
+        for i, cat in enumerate(data["categories"]):
+            xx = left+(right-left)*i/(len(data["categories"])-1)
+            text(xx, H-fs*.35, cat, "middle")
+        for j, s in enumerate(data["series"]):
+            previous = None
+            for i, v in enumerate(s["values"]):
+                if v is None:
+                    previous = None; continue
+                xx = left+(right-left)*i/(len(data["categories"])-1); yy = bottom-(bottom-top)*v/maximum
+                if previous: line(*previous, xx, yy, c["palette"][j])
+                parts.append(f'<circle cx="{xx:g}" cy="{yy:g}" r="4" fill="{c["palette"][j]}"/>')
+                text(xx, yy-fs*.4, f'{v:g}', "start" if i == 0 else "middle"); previous = (xx, yy)
+    accessible = {"headers": [data["unit"] or "Category", *[s["name"] for s in data["series"]]],
+                  "rows": [[cat, *["—" if s["values"][i] is None else str(s["values"][i]) for s in data["series"]]]
+                           for i, cat in enumerate(data["categories"])]}
+    return (f'<svg viewBox="0 0 {W:g} {H:g}" style="width:100%;height:100%;font-family:{c["font"]};'
+            f'font-size:{fs:g}px;letter-spacing:{c["tracking"]*fs:g}px;fill:{c["ink"]}" role="img" '
+            f'aria-label="{escape(", ".join(s["name"] for s in data["series"]) + " " + data["unit"], quote=True)}">'
+            + ''.join(parts) + '</svg>' + table_html(accessible, c, True))
+
+
+def write_native(shapes, layer, system, value, bounds, slide_width):
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_AXIS_CROSSES, XL_LEGEND_POSITION
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+    from pptx.enum.text import MSO_ANCHOR
+    from pptx.oxml.xmlchemy import OxmlElement
+    data = parse_data(value, layer["kind"]); c = config(layer, system)
+    rgb = lambda value: RGBColor.from_string(value.lstrip('#'))
+    font_size = slide_width / 12700 * system["tokens"]["type"][layer["type"]]["size"] / 100
+    font = c["font"].split(',')[0].strip()
+    if layer["kind"] == "table":
+        rows = [data["headers"], *data["rows"]]
+        frame = shapes.add_table(len(rows), len(rows[0]), *bounds)
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                cell = frame.table.cell(i,j); cell.text = value
+                cell.fill.solid(); cell.fill.fore_color.rgb = rgb(c["header"] if i == 0 else c["fill"])
+                cell.margin_left = cell.margin_right = Pt(font_size * .45)
+                cell.margin_top = cell.margin_bottom = Pt(font_size * .3)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                for side in ("lnL", "lnR", "lnT", "lnB"):
+                    line = OxmlElement("a:" + side)
+                    line.set("w", str(round(slide_width * c["stroke"] / 1600)))
+                    fill = OxmlElement("a:solidFill"); color = OxmlElement("a:srgbClr")
+                    color.set("val", c["edge"].lstrip('#')); fill.append(color); line.append(fill)
+                    cell._tc.get_or_add_tcPr().append(line)
+                for p in cell.text_frame.paragraphs:
+                    p.font.name = font; p.font.size = Pt(font_size); p.font.bold = i == 0 or c["weight"] >= 600
+                    p.font.color.rgb = rgb(c["ink"])
+                    p.font.italic = c["italic"]
+                    p.line_spacing = c["leading"]; p.space_before = p.space_after = Pt(0)
+                    for run in p.runs:
+                        run._r.get_or_add_rPr().set("spc", str(round(font_size * c["tracking"] * 100)))
+        return frame
+    chart_data = CategoryChartData(); chart_data.categories = data["categories"]
+    for s in data["series"]: chart_data.add_series(s["name"], s["values"])
+    bar = layer["chart_type"] == "bar"
+    frame = shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED if bar else XL_CHART_TYPE.LINE_MARKERS, *bounds, chart_data)
+    chart = frame.chart
+    # Native chart layout remains PowerPoint-managed; declare its paper and frame explicitly.
+    chart_space = chart._chartSpace
+    props = OxmlElement("c:spPr"); fill = OxmlElement("a:solidFill"); color = OxmlElement("a:srgbClr")
+    color.set("val", c["fill"].lstrip('#')); fill.append(color); props.append(fill)
+    line = OxmlElement("a:ln"); line.append(OxmlElement("a:noFill")); props.append(line)
+    chart_space.insert_element_before(props, "c:txPr", "c:externalData", "c:printSettings", "c:userShapes", "c:extLst")
+    chart.font.name = font; chart.font.size = Pt(font_size); chart.font.color.rgb = rgb(c["ink"])
+    chart.font.bold = c["weight"] >= 600; chart.font.italic = c["italic"]
+    chart.has_title = False; chart.has_legend = len(data["series"]) > 1
+    if chart.has_legend: chart.legend.position = XL_LEGEND_POSITION.TOP
+    chart.value_axis.minimum_scale = 0; chart.value_axis.maximum_scale = axis_max(data)
+    unit = data["unit"].replace('"', '')
+    chart.value_axis.tick_labels.number_format = '0.##' + (f'" {unit}"' if unit else '')
+    if bar:
+        chart.category_axis.reverse_order = True
+        chart.value_axis.crosses = XL_AXIS_CROSSES.MINIMUM
+        chart.category_axis.crosses = XL_AXIS_CROSSES.MAXIMUM
+    for axis in [chart.category_axis, chart.value_axis]:
+        axis.tick_labels.font.name = font; axis.tick_labels.font.size = Pt(font_size)
+        axis.tick_labels.font.color.rgb = rgb(c["ink"])
+    chart.value_axis.has_major_gridlines = True
+    chart.value_axis.major_gridlines.format.line.color.rgb = rgb(c["edge"])
+    plot = chart.plots[0]; plot.has_data_labels = True
+    plot.data_labels.number_format = chart.value_axis.tick_labels.number_format
+    plot.data_labels.font.name = font; plot.data_labels.font.size = Pt(font_size)
+    plot.data_labels.font.color.rgb = rgb(c["ink"])
+    plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END if bar else XL_LABEL_POSITION.ABOVE
+    for j, series in enumerate(chart.series):
+        if bar:
+            series.format.fill.solid(); series.format.fill.fore_color.rgb = rgb(c["palette"][j])
+            series.format.line.fill.background()
+        else:
+            series.format.line.color.rgb = rgb(c["palette"][j]); series.format.line.width = Pt(1.5)
+            series.marker.format.fill.solid(); series.marker.format.fill.fore_color.rgb = rgb(c["palette"][j])
+            series.marker.format.line.color.rgb = rgb(c["palette"][j])
+    return frame

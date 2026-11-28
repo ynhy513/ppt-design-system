@@ -10,6 +10,7 @@ from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
+from data_layers import write_native
 
 
 def write_pptx(system, pages, boxes, asset, output):
@@ -147,6 +148,8 @@ def write_pptx(system, pages, boxes, asset, output):
             bounds = frame(layer["box"], region)
             if kind == "text":
                 obj = text(shapes, layer, bounds, slots, paint, font_width)
+            elif kind in {"chart", "table"}:
+                obj = write_native(shapes, layer, system, slots[layer["slot"]], emu(bounds), width)
             elif kind == "box":
                 obj = shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if "radius" in layer else MSO_SHAPE.RECTANGLE,
                                        *emu(bounds))

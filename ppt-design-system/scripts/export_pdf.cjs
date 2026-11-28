@@ -30,7 +30,8 @@ async function main() {
     const inheritance = readOptionalReport(input, 'inheritance-report.json');
     const pages = page.locator('main > article');
     const issues = await checkRenderedInheritance(pages, inheritance);
-    if (Object.keys(inheritance).length) issues.push(...await checkRenderedText(pages));
+    const hasData=await page.locator('.data-layer').count()>0;
+    if (Object.keys(inheritance).length || hasData) issues.push(...await checkRenderedText(pages, {collisions:hasData}));
     if (issues.length) {
       console.error(issues.join('\n'));
       process.exitCode = 2;
