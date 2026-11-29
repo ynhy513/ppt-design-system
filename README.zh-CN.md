@@ -71,6 +71,8 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 
 PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段三次 Bézier 自由曲线和组件分组。本试验分支还把小型原生表格、带数据的条形图和折线图接入同一编辑与导出路径，并提供已审阅配方之间的有限重试。另存的单文件 HTML 可离线继续编辑，页面内直接下载 PPTX 和 PDF 需要启动本机编辑入口。[试验用法与限制](ppt-design-system/references/composition-fit.md) · [输出范围与复核](ppt-design-system/references/workflow.md#制作并编辑整套演示)
 
+本地修复进一步检查已审阅的栅格标志／页脚区域和实际行数容量，并明确图表单位、刻度和图例显示顺序。六份冻结候选稿通过浏览器回归，两套整稿已在 LibreOffice 独立渲染；来源区域标注和 Microsoft PowerPoint 验收仍是独立审阅。本分支尚未发布。
+
 ## 使用案例
 
 - **死亡搁浅风格的英文交接提案。** 八页包含景观开场、交接原则、路径流程和三组虚构数据。官方图仅用于参考，最终氛围图为独立生成；故事区分新版两步选择、历史验证与独立图表后处理。[阅读故事](docs/examples/death-stranding.md)

@@ -142,7 +142,8 @@ def editable_html(static_html, model, edits, export_token=None):
 
     chrome = (EDITOR / "deck-editor.html").read_text(encoding="utf-8")
     style = (EDITOR / "deck-editor.css").read_text(encoding="utf-8")
-    script = ((EDITOR / "data-editor.js").read_text(encoding="utf-8") + "\n"
+    script = ((EDITOR / "layout-review.cjs").read_text(encoding="utf-8") + "\n"
+              + (EDITOR / "data-editor.js").read_text(encoding="utf-8") + "\n"
               + (EDITOR / "deck-editor.js").read_text(encoding="utf-8"))
     export = payload("deck-export", export_token) if export_token else ""
     return (static_html.replace("<title>Design system replay</title>", "<title>演示与编辑</title>", 1)
@@ -198,6 +199,9 @@ def make(args, stage, *, export_token=None):
                 used_stock[file] = stock_photos[file]
     if used_stock:
         model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
+    if review_path := getattr(args, "inheritance_review", None):
+        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
+        model["base"] = sha256(snapshot([model["base"], model["inheritance"]]).encode()).hexdigest()
     edits = load(args.edits) if args.edits else empty_edits(model)
     originals = set()
     if args.source:
@@ -246,6 +250,7 @@ def make(args, stage, *, export_token=None):
                                "chart_type": layer.get("chart_type")} for page in pages
                               for layer in system["patterns"][page["pattern"]]["layers"] if layer["kind"] in {"chart", "table"}],
               "native_chart_layout_limit": "PowerPoint manages chart labels and plot geometry; chart tracking/leading may differ. Compare the target render with HTML before delivery.",
+              "native_table_layout_limit": "Native clients may expand table rows. Inspect the rendered table and adjacent captions at the inherited font size.",
               "edited_pages": list(edits["pages"]), "native_weight_limits": weight_limits if not args.html_only else []})
     return True
 

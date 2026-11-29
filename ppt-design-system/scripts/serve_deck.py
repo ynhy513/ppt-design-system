@@ -98,6 +98,10 @@ def serve(args):
                     request_args = argparse.Namespace(**{**vars(args), "edits": edits, "html_only": extension == "pdf"})
                     require(make(request_args, stage), "文稿含未匹配页面，请先审阅制作报告。")
                     result = stage / f"deck.{extension}"
+                    if extension == "pptx":
+                        subprocess.run([args.node, str(Path(__file__).with_name("audit_replay.cjs")),
+                                        str(stage / "replay.html")],
+                                       check=True, capture_output=True, text=True, timeout=90)
                     if extension == "pdf":
                         subprocess.run([args.node, str(Path(__file__).with_name("export_pdf.cjs")),
                                         str(stage / "replay.html"), str(result)],
@@ -105,10 +109,18 @@ def serve(args):
                     exported = result.read_bytes()
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as error:
                 if isinstance(error, subprocess.CalledProcessError) and error.returncode == 2:
-                    self.error(422, "PDF 排版未通过，请在编辑页调整：" + error.stderr.strip())
+                    detail = error.stderr.strip()
+                    if not detail:
+                        try:
+                            report = json.loads(error.stdout)
+                            issues = [issue for check in report.get("checks", []) for issue in check.get("issues", [])]
+                            detail = " / ".join(dict.fromkeys(issues))
+                        except (ValueError, TypeError, AttributeError):
+                            pass
+                    self.error(422, "导出排版未通过，请在编辑页调整：" + (detail[:2000] or "请运行浏览器复验查看具体页码。"))
                     return
                 print(getattr(error, "stderr", None) or str(error), file=sys.stderr)
-                self.error(500, "导出暂时失败，修改仍在编辑页。PDF 需要本机 Chromium 和 Playwright。")
+                self.error(500, "导出暂时失败，修改仍在编辑页。请确认本机 Node.js、Chromium 和 Playwright 可用。")
                 return
             except EXPORT_ERRORS as error:
                 message = str(error)
@@ -135,7 +147,7 @@ def main():
     parser.add_argument("--edits", type=Path, help="Initial edits saved from the editor")
     parser.add_argument("--port", type=int, default=8769, help="Local editor port")
     parser.add_argument("--name", help="Download filename without extension")
-    parser.add_argument("--node", default="node", help="Node.js executable for PDF export")
+    parser.add_argument("--node", default="node", help="Node.js executable for PPTX/PDF export")
     args = parser.parse_args()
     try:
         serve(args)

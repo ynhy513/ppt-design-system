@@ -467,3 +467,24 @@ def test_source_background_is_fixed_beneath_content(design_system, tmp_path):
     backdrop["evidence"] = "guest-page"
     with pytest.raises(ValueError, match="Background must cite its own approved family"):
         check_system(design_system)
+
+
+def test_review_records_source_regions_and_rendered_capacity(design_system, tmp_path):
+    from check_inherited_layout import verify_inherited_layout
+    source = tmp_path / 'source.json'; source.write_text(json.dumps(design_system))
+    pattern = next(iter(design_system['patterns']))
+    title = next(l['id'] for l in design_system['patterns'][pattern]['layers'] if l['kind'] == 'text')
+    record = {'source_system': 'source.json', 'reviews': {pattern: {
+        'source_pattern': pattern, 'background': True, 'layers': {title: {}}, 'text_capacity': {title: 2},
+        'protected_regions': [{'id': 'logo', 'box': [82, 2, 15, 16],
+                               'reason': 'Keep foreground clear of the source logo', 'evidence': 'source page 2 upper-right'}]}}}
+    path = tmp_path / 'review.json'
+    def verify():
+        path.write_text(json.dumps(record))
+        return verify_inherited_layout(path, design_system, [{'id': 'cover', 'pattern': pattern, 'slots': {}}])
+    assert verify()[pattern]['protected_regions'][0]['id'] == 'logo'
+    record['reviews'][pattern]['protected_regions'][0]['box'] = [99, 0, 2, 2]
+    with pytest.raises(ValueError, match='invalid protected region box'): verify()
+    record['reviews'][pattern]['protected_regions'] = []
+    record['reviews'][pattern]['text_capacity'][title] = True
+    with pytest.raises(ValueError, match='text_capacity needs known text layers'): verify()

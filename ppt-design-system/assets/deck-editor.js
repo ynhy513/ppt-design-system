@@ -170,7 +170,8 @@
       if ([...range.getClientRects()].some(line => line.top < rect.top - 1 || line.bottom > rect.bottom + 1
         || line.left < rect.left - 1 || line.right > rect.right + 1)) count++;
     }
-    byId('layout-warning').textContent = count ? count + ' 处文字可能超出槽位' : '';
+    const issues = DeckLayoutReview([page()], model.inheritance || {});
+    byId('layout-warning').textContent = [count ? count + ' 处文字可能超出槽位' : '', issues.length ? issues.length + ' 处继承或背景保留区域检查未通过' : ''].filter(Boolean).join(' · ');
   }
 
   function friendly(id) {
@@ -264,6 +265,8 @@
   async function exportFile(format) {
     const buttons = ['export-pptx', 'export-pdf'].map(byId);
     if (buttons[0].disabled) return;
+    const issues = DeckLayoutReview(articles, model.inheritance || {});
+    if (issues.length) { status('请先调整排版（' + issues[0].split(':')[0] + '）：检查行数容量或背景保留区域'); return; }
     const current = JSON.stringify(edits);
     buttons.forEach(button => { button.disabled = true; });
     byId('export-menu').open = false;

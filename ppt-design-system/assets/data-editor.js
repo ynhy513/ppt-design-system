@@ -65,7 +65,8 @@ window.DeckData = (() => {
     const text=(x,y,t,anchor='start')=>add('text',{x,y,'text-anchor':anchor},t);
     const line=(x,y,xx,yy,color)=>add('path',{d:`M${x},${y} L${xx},${yy}`,fill:'none',stroke:color,'stroke-width':c.stroke});
     const maximum=max(d);
-    d.series.forEach((s,i)=>{add('rect',{x:i*W/2+fs*.25,y:fs*.4,width:fs*.7,height:fs*.7,fill:c.palette[i]});text(i*W/2+fs*1.3,fs*1.1,s.name);});
+    const legend=d.series.map((s,j)=>({s,j}));if(c.chartType==='bar')legend.reverse();
+    legend.forEach(({s,j},i)=>{add('rect',{x:i*W/2+fs*.25,y:fs*.4,width:fs*.7,height:fs*.7,fill:c.palette[j]});text(i*W/2+fs*1.3,fs*1.1,s.name);});
     text(W-fs,fs*2.1,d.unit,'end');
     if(c.chartType==='bar') {
       for(let t=0;t<5;t++) { const x=left+(right-left)*t/4;line(x,top,x,bottom,c.edge);text(x,H-fs*.35,maximum*t/4,'middle'); }

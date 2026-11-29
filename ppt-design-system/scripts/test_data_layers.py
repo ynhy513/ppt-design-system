@@ -93,6 +93,8 @@ def test_data_html_and_native_workbook_keep_missing_and_literal_text(data_pack, 
         cells = {c.get("r"): c.findtext("s:v", namespaces=ns) for c in sheet.findall(".//s:c", ns)}
         assert cells["B2"] == "20" and cells.get("B3") is None and cells["B4"] == "65"
     assert deck.slides[0].shapes[2].table.cell(2,1).text == "—"
+    spacing = deck.slides[0].shapes[2].table.cell(2,1)._tc.xpath('.//a:lnSpc/a:spcPts')
+    assert len(spacing) == 1  # Absolute leading avoids font-metric-dependent row inflation.
     changed = deepcopy(CHART); changed["series"][0]["values"][0] = 45
     model = {"base": "x", "pages": {"results": {"layers": [{"slot": "chart", "kind": "chart", "limit": 600}], "boxes": {}}}}
     adjusted, _, _ = apply_edits({"pages": [page]}, model, {"version": 1, "base": "x", "pages": {
@@ -177,3 +179,27 @@ def test_offline_editor_and_python_share_data_validation():
     js=Path(__file__).resolve().parent.parent/"assets/data-editor.js"
     result=subprocess.run([node,"-e",script,str(js)],input=json.dumps(cases),text=True,capture_output=True,check=True)
     assert json.loads(result.stdout)==expected
+
+
+def test_chart_header_ticks_and_crossing_are_explicit(data_pack, tmp_path):
+    from data_layers import chart_html, config
+    s, manuscript, _, _ = data_pack
+    plot = s['patterns']['editorial']['layers'][-2]
+    plot['palette'] = ['accent', 'ink']
+    data = {'categories': ['Phone', 'Desk', 'Web'], 'series': [
+        {'name': 'Requests', 'values': [48, 64, 88]}, {'name': 'Bookings', 'values': [30, 45, 44]}], 'unit': 'requests'}
+    page = {'id': 'channels', 'pattern': 'editorial', 'slots': {
+        **manuscript['chapters'][0]['fields'], 'chart': json.dumps(data)}}
+    path = tmp_path / 'chart.pptx'
+    write_pptx(s, [page], {}, None, path)
+    chart = next(x.chart for x in Presentation(path).slides[0].shapes if x.has_chart)
+    assert chart.chart_title.text_frame.text == 'requests'
+    assert chart.value_axis.tick_labels.number_format == '0.##'
+    assert chart.plots[0].data_labels.number_format == '0.##'
+    assert chart.value_axis.major_unit == 22.5
+    assert chart.value_axis._element.xpath('./c:crosses')[0].get('val') == 'max'
+    assert [x.name for x in chart.series] == ['Requests', 'Bookings']
+    html = chart_html(data, config(plot, s))
+    # Horizontal native legends display series in reverse order; both HTML paths match that order and color.
+    assert html.index('>Bookings</text>') < html.index('>Requests</text>')
+    assert html.count('>requests</text>') == 1

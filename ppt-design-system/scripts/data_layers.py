@@ -112,8 +112,11 @@ def chart_html(data, c):
         parts.append(f'<text x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(str(value))}</text>')
     def line(x, y, xx, yy, color):
         parts.append(f'<path d="M{x:g},{y:g} L{xx:g},{yy:g}" fill="none" stroke="{color}" stroke-width="{c["stroke"]:g}"/>')
-    for i, s in enumerate(data["series"]):
-        parts.append(f'<rect x="{i*W/2+fs*.25:g}" y="{fs*.4:g}" width="{fs*.7:g}" height="{fs*.7:g}" fill="{c["palette"][i]}"/>')
+    legend = list(enumerate(data["series"]))
+    if c["chartType"] == "bar":
+        legend.reverse()  # Native horizontal charts display the last series first in their legend.
+    for i, (j, s) in enumerate(legend):
+        parts.append(f'<rect x="{i*W/2+fs*.25:g}" y="{fs*.4:g}" width="{fs*.7:g}" height="{fs*.7:g}" fill="{c["palette"][j]}"/>')
         text(i * W / 2 + fs * 1.3, fs * 1.1, s["name"])
     text(W-fs, fs*2.1, data["unit"], "end")
     if c["chartType"] == "bar":
@@ -162,7 +165,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_AXIS_CROSSES, XL_LEGEND_POSITION
     from pptx.dml.color import RGBColor
     from pptx.util import Pt
-    from pptx.enum.text import MSO_ANCHOR
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.oxml.xmlchemy import OxmlElement
     data = parse_data(value, layer["kind"]); c = config(layer, system)
     rgb = lambda value: RGBColor.from_string(value.lstrip('#'))
@@ -188,7 +191,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
                     p.font.name = font; p.font.size = Pt(font_size); p.font.bold = i == 0 or c["weight"] >= 600
                     p.font.color.rgb = rgb(c["ink"])
                     p.font.italic = c["italic"]
-                    p.line_spacing = c["leading"]; p.space_before = p.space_after = Pt(0)
+                    p.line_spacing = Pt(font_size * c["leading"]); p.space_before = p.space_after = Pt(0)
                     for run in p.runs:
                         run._r.get_or_add_rPr().set("spc", str(round(font_size * c["tracking"] * 100)))
         return frame
@@ -205,21 +208,41 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     chart_space.insert_element_before(props, "c:txPr", "c:externalData", "c:printSettings", "c:userShapes", "c:extLst")
     chart.font.name = font; chart.font.size = Pt(font_size); chart.font.color.rgb = rgb(c["ink"])
     chart.font.bold = c["weight"] >= 600; chart.font.italic = c["italic"]
-    chart.has_title = False; chart.has_legend = len(data["series"]) > 1
+    chart.has_title = bool(data["unit"]); chart.has_legend = True
     if chart.has_legend: chart.legend.position = XL_LEGEND_POSITION.TOP
     chart.value_axis.minimum_scale = 0; chart.value_axis.maximum_scale = axis_max(data)
-    unit = data["unit"].replace('"', '')
-    chart.value_axis.tick_labels.number_format = '0.##' + (f'" {unit}"' if unit else '')
+    chart.value_axis.major_unit = axis_max(data) / 4
+    chart.value_axis.tick_labels.number_format = '0.##'
+    if chart.has_title:
+        title = chart.chart_title
+        title.text_frame.text = data["unit"]
+        for p in title.text_frame.paragraphs:
+            p.alignment = PP_ALIGN.RIGHT
+            p.font.name = font; p.font.size = Pt(font_size)
+            p.font.bold = c["weight"] >= 600; p.font.italic = c["italic"]
+            p.font.color.rgb = rgb(c["ink"])
+        # One editable unit heading, never appended to each tick and point label.
+        layout = title._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}layout")
+        manual = OxmlElement("c:manualLayout")
+        for tag, value in [("xMode", "edge"), ("yMode", "edge"), ("x", ".02"), ("y", ".075"), ("w", ".95"), ("h", ".10")]:
+            element = OxmlElement("c:" + tag); element.set("val", value); manual.append(element)
+        layout.append(manual)
+        title._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}overlay").set("val", "1")
     if bar:
         chart.category_axis.reverse_order = True
         chart.value_axis.crosses = XL_AXIS_CROSSES.MINIMUM
-        chart.category_axis.crosses = XL_AXIS_CROSSES.MAXIMUM
+        # CategoryAxis has no crosses setter: assigning it silently creates a Python attribute.
+        # Set the perpendicular value-axis XML crossing to put the axis below reversed categories.
+        chart.value_axis._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}crosses").set("val", "max")
     for axis in [chart.category_axis, chart.value_axis]:
         axis.tick_labels.font.name = font; axis.tick_labels.font.size = Pt(font_size)
         axis.tick_labels.font.color.rgb = rgb(c["ink"])
     chart.value_axis.has_major_gridlines = True
     chart.value_axis.major_gridlines.format.line.color.rgb = rgb(c["edge"])
     plot = chart.plots[0]; plot.has_data_labels = True
+    if bar:
+        plot.overlap = -50
+        plot.gap_width = 100  # Leave visible separation between adjacent series and their outside labels.
     plot.data_labels.number_format = chart.value_axis.tick_labels.number_format
     plot.data_labels.font.name = font; plot.data_labels.font.size = Pt(font_size)
     plot.data_labels.font.color.rgb = rgb(c["ink"])

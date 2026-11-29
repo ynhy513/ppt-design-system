@@ -46,3 +46,29 @@ test('reviewed PDF rejects wrapped titles and overflowing slots but allows hangi
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test('reviewed PDF rejects measured capacity and background safe-area collisions', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'deck-regions-'));
+  const input = join(folder, 'replay.html'), output = join(folder, 'deck.pdf');
+  const exportPdf = () => run(process.execPath, [join(__dirname, 'export_pdf.cjs'), input, output]);
+  const writeSlide = text => writeFile(input, `<!doctype html><meta charset="utf-8"><style>
+    article{position:relative;width:960px;height:540px;background:white}
+    .text{position:absolute;left:70%;top:5%;width:25%;height:50%;font:24px/30px monospace;white-space:pre-wrap}
+    </style><main><article id="p1" data-pattern="content"><div class="text" data-layer="title"><span>${text}</span></div></article></main>`);
+  try {
+    await writeSlide('A heading that wraps onto several lines');
+    await writeFile(join(folder, 'inheritance-report.json'), JSON.stringify({content:{layers:{},text_capacity:{title:1}}}));
+    await assert.rejects(exportPdf, error => {assert.match(error.stderr,/exceeds reviewed capacity of 1 rendered lines/);return true;});
+    await assert.rejects(readFile(output),{code:'ENOENT'});
+    await writeSlide('LOGO');
+    await writeFile(join(folder, 'inheritance-report.json'), JSON.stringify({content:{layers:{},protected_regions:[
+      {id:'brand',box:[70,5,25,15],reason:'Source logo is part of the raster background',evidence:'page 2 upper right'}]}}));
+    await assert.rejects(exportPdf, error => {assert.match(error.stderr,/p1\/title: overlaps protected region brand/);return true;});
+    await assert.rejects(readFile(output),{code:'ENOENT'});
+    // An empty part of a text slot may cross a region; only visible ink should fail.
+    await writeFile(join(folder, 'inheritance-report.json'), JSON.stringify({content:{layers:{},protected_regions:[
+      {id:'footer',box:[70,40,25,10],reason:'Footer',evidence:'page 2 bottom'}]}}));
+    await exportPdf();
+    assert.equal((await readFile(output)).subarray(0,5).toString(),'%PDF-');
+  } finally {await rm(folder,{recursive:true,force:true});}
+});

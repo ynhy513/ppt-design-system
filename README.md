@@ -74,6 +74,8 @@ Open `first-draft/deck.html`. The single-file HTML remains editable offline; dir
 
 **Export scope:** native text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. This experimental branch also integrates small native tables and data-linked bar/line charts into the same editor/export path, plus optional fitting among reviewed recipe variants. [Trial usage and limits](ppt-design-system/references/composition-fit.en.md) · [Production and limits](ppt-design-system/references/workflow.en.md#produce-and-edit-a-complete-deck)
 
+The local correction also checks reviewed raster-logo/footer regions and actual line capacity, and makes chart units, ticks and legend display order explicit. Six frozen candidate runs passed browser regression; two full decks were independently rendered in LibreOffice. Source-region annotation and Microsoft PowerPoint acceptance remain separate review steps. This branch is unpublished.
+
 ## Use stories and reviewed examples
 
 - **Death Stranding-inspired English handover deck.** Eight pages combine a landscape opening, practical handover principles, a route process, and three fictional quantitative exhibits. Official images informed the reference; the final atmospheric image was separately generated. The story explains the new selection entry and distinguishes standard export from a separate native-chart adapter. [Read the story](docs/examples/death-stranding.en.md)
