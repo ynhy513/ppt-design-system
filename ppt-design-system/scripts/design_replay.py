@@ -13,19 +13,23 @@ from zipfile import ZipFile
 
 from jsonschema import ValidationError, validate
 from PIL import Image
+from data_layers import parse_data, render_data
 
 SCHEMA = Path(__file__).resolve().parents[1] / "references/design-system.schema.json"
 FIELDS = {
     "box": ({"box", "fill"}, {"radius", "stroke", "weight", "rotation"}),
-    "text": ({"box", "type", "ink", "align"}, {"slot", "value", "rotation", "underline_slot"}),
+    "text": ({"box", "type", "ink", "align"}, {"slot", "value", "rotation", "underline_slot", "vertical_align"}),
     "image": ({"box", "fit", "position"}, {"slot", "asset", "radius", "rotation"}),
     "line": ({"points", "stroke", "weight"}, {"arrow"}),
     "curve": ({"points", "stroke", "weight"}, {"arrow"}),
     "motif": ({"box", "motif"}, {"paint", "bindings"}),
+    "chart": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "palette", "chart_type"}, set()),
+    "table": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "header_fill"}, set()),
 }
 TOKEN_GROUPS = {
     "fill": "colors", "ink": "colors", "stroke": "colors", "type": "type",
     "radius": "radii", "weight": "strokes",
+    "header_fill": "colors",
 }
 PAGE_FIELDS = {"id", "role", "pattern", "focus", "density", "weight", "slots"}
 
@@ -87,6 +91,10 @@ def check_layers(layers, system, motif_slots=None):
             require(("slot" in layer) != ("asset" in layer), f"Supply a fixed asset or image slot on {identifier}")
             if "asset" in layer:
                 require(layer["asset"] in system.get("fixed_assets", {}), f"Unknown fixed image on {identifier}")
+        if kind in {"chart", "table"}:
+            require(not inside_motif, f"Data layers are top-level only: {identifier}")
+            require(all(name in system["tokens"]["colors"] for name in layer.get("palette", [])),
+                    f"Unknown chart palette token on {identifier}")
         if "slot" in layer:
             name = layer["slot"]
             require(name not in slots, f"Unavailable or repeated slot: {name}")
@@ -117,6 +125,8 @@ def check_layers(layers, system, motif_slots=None):
 def used_tokens(layers, system, paint=None):
     paint = paint or {}
     for layer in layers:
+        for name in layer.get("palette", []):
+            yield f"colors.{name}"
         for field, group in TOKEN_GROUPS.items():
             if field in layer:
                 name = layer[field]
@@ -243,6 +253,13 @@ def check_plan(plan, system, contracts, *, partial=False):
         for name, value in page["slots"].items():
             require(isinstance(value, str) and (0 < len(value.strip()) <= 600 or (name in underlines and value == "")),
                     f"Invalid slot {name} on {identifier}")
+            if slots[name] in {"chart", "table"}:
+                data = parse_data(value, slots[name])
+                layer = next(x for x in system["patterns"][pattern]["layers"] if x.get("slot") == name)
+                if slots[name] == "chart":
+                    require(len(layer["palette"]) >= len(data["series"]), f"Insufficient series colors on {identifier}")
+                    require(layer["chart_type"] != "line" or len(data["categories"]) >= 2,
+                            f"Line chart needs two categories on {identifier}")
         for name, layer in underlines.items():
             fragment = page["slots"][name]
             if not fragment:
@@ -339,7 +356,8 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
                            f'text-decoration-thickness:.052em">{escape(phrase)}</u>{escape(after)}')
             slant = "italic " if t.get("italic") else ""
             style = (f'{pos};font:{slant}{t["weight"]} {t["size"]}cqw/{t["leading"]} {t["font"]};'
-                     f'color:{color("ink")};text-align:{layer["align"]}')
+                     f'color:{color("ink")};text-align:{layer["align"]};'
+                     f'align-items:{ {"top": "flex-start", "middle": "center", "bottom": "flex-end"}[layer.get("vertical_align", "middle")]}')
             if "tracking" in t:
                 style += f';letter-spacing:{t["tracking"]}em'
             return f'<div class="text" {attr} style="{style}"><span>{content}</span></div>'
@@ -352,6 +370,8 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
                 url = image_url(slots[layer["slot"]])
             return (f'<img {attr} src="{url}" alt="" style="{pos};object-fit:{layer["fit"]};'
                     f'object-position:{image_x}% {image_y}%;border-radius:{radius}">')
+        if kind in {"chart", "table"}:
+            return render_data(layer, system, slots[layer["slot"]])
         bindings = layer.get("bindings", {})
         component_slots = {inner: slots[outer] for inner, outer in bindings.items()}
         if bindings:
@@ -364,7 +384,58 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
     return draw, asset, asset_hashes
 
 
-def render(system, pages, draw, asset, boxes=None):
+def font_styles(assets=None, *, reader=None):
+    """Embed only explicitly registered, licensed and fingerprinted local font assets."""
+    if reader is None:
+        if assets is None or not (assets / "assets-manifest.json").is_file():
+            return ""
+        def reader(name):
+            path = (assets / name).resolve()
+            require(not Path(name).is_absolute() and path.is_relative_to(assets.resolve()) and path.is_file(),
+                    "Font assets must stay under --assets")
+            require(path.stat().st_size <= 12 * 1024**2, "Font asset exceeds 12 MiB")
+            return path.read_bytes()
+    from urllib.parse import urlsplit
+    from pathlib import PurePosixPath
+    faces = json.loads(reader("assets-manifest.json")).get("font_faces", [])
+    require(isinstance(faces, list), "font_faces must be an array")
+    css, seen = [], set()
+    def read(name, fingerprint):
+        require(isinstance(name, str) and not PurePosixPath(name).is_absolute()
+                and ".." not in PurePosixPath(name).parts and "\\" not in name,
+                "Font assets must stay under --assets")
+        data = reader(name)
+        require(len(data) <= 12 * 1024**2 and sha256(data).hexdigest() == fingerprint,
+                f"Font asset SHA-256 or size mismatch: {name}")
+        return data
+    for face in faces:
+        require(isinstance(face, dict) and face.keys() == {"family", "file", "sha256", "weight", "style",
+                "license", "license_file", "license_sha256", "source_url", "distribution_basis"},
+                "Font face needs file/hash, style, source and redistribution license evidence")
+        require(isinstance(face["family"], str) and re.fullmatch(r"[\w -]{1,150}", face["family"])
+                and type(face["weight"]) is int and 100 <= face["weight"] <= 900
+                and face["style"] in {"normal", "italic"}, "Invalid font family or style")
+        key = (face["family"], face["weight"], face["style"])
+        require(key not in seen, "Duplicate font face")
+        seen.add(key)
+        require(all(isinstance(face[k], str) and face[k].strip() for k in
+                    ("license", "license_file", "source_url", "distribution_basis"))
+                and urlsplit(face["source_url"]).scheme == "https" and urlsplit(face["source_url"]).hostname,
+                "Font face requires source and redistribution evidence")
+        license_data = read(face["license_file"], face["license_sha256"])
+        data = read(face["file"], face["sha256"])
+        formats = {b"\x00\x01\x00\x00": ("ttf", "truetype"), b"OTTO": ("otf", "opentype"),
+                   b"wOFF": ("woff", "woff"), b"wOF2": ("woff2", "woff2")}
+        require(data[:4] in formats, "Unsupported font file")
+        mime, format_name = formats[data[:4]]
+        css.append(f'/* Font license notices, exact UTF-8 file bytes in base64: {b64encode(license_data).decode()} */')
+        css.append(f'@font-face{{font-family:{json.dumps(face["family"], ensure_ascii=False)};'
+                   f'font-weight:{face["weight"]};font-style:{face["style"]};'
+                   f'src:url(data:font/{mime};base64,{b64encode(data).decode()}) format("{format_name}")}}')
+    return "\n".join(css)
+
+
+def render(system, pages, draw, asset, boxes=None, fonts=""):
     cards = []
     for page in pages:
         pattern = system["patterns"][page["pattern"]]
@@ -387,8 +458,10 @@ article{position:relative;container-type:inline-size;width:min(100%,1200px);aspe
 .backdrop{position:absolute;inset:0;width:100%;height:100%;display:block}
 .text{display:flex;align-items:center}.text span{display:block;width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .motif{container-type:inline-size}
+.data-table th{font-weight:700}.data-table td,.data-table th{overflow-wrap:anywhere;text-align:left}
+.data-alternative{position:absolute!important;inline-size:1px!important;block-size:1px!important;clip-path:inset(50%);overflow:hidden}
 @media print{article{margin:0;width:100%;break-after:page}}
-</style><main>""" + "\n".join(cards) + "</main></html>\n")
+""" + fonts + "</style><main>" + "\n".join(cards) + "</main></html>\n")
 
 
 def style_guide(system):
@@ -434,7 +507,7 @@ def main():
         original_media = (source_media(args.source)
                           if args.source and system["source"]["kind"] == "pptx" else set())
         draw, asset, assets = make_renderer(system, args.assets, original_media)
-        html = render(system, pages, draw, asset)
+        html = render(system, pages, draw, asset, fonts=font_styles(args.assets))
         used_families = {system["patterns"][page["pattern"]]["family"] for page in pages}
         backdrops = {name: item["backdrop"] for name, item in system["families"].items()
                      if name in used_families and "backdrop" in item}

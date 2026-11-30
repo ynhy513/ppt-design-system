@@ -52,3 +52,12 @@ body:fullscreen{grid-template:"stage" 1fr / minmax(0,1fr);background:#111}
  main article,main article[hidden]{display:block!important;width:100%;box-shadow:none;margin:0;break-after:page}
  main article:last-of-type{break-after:auto}
 }
+/* Keep data entry scrollable inside the inspector, without shrinking controls. */
+#data-editor{min-inline-size:0;margin:0;padding:.5rem}
+#data-editor[hidden]{display:none}
+.data-grid-scroll{overflow:auto;max-inline-size:100%;max-block-size:45vh}
+.data-grid-scroll table{border-collapse:separate;border-spacing:4px;width:max-content;min-width:100%}
+.data-grid-scroll thead{position:sticky;inset-block-start:0;background:white;z-index:1}
+.data-grid-scroll label{display:flex;flex-direction:column;font-size:.8rem}
+.data-grid-scroll input{font:inherit;font-size:max(1rem,1em);min-block-size:48px;inline-size:8rem;max-inline-size:none}
+.data-grid-scroll input:focus-visible{outline:2px solid #214f91;outline-offset:2px}

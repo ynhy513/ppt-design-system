@@ -44,6 +44,12 @@ def test_native_text_retains_em_tracking_as_point_spacing(tmp_path):
     assert run.font.bold
     assert run._r.rPr.get("spc") == "-168"
     assert run._r.rPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}ea").get("typeface") == "Songti SC"
+    from pptx.enum.text import MSO_ANCHOR
+    layer = system["patterns"]["cover"]["layers"][0]
+    for anchor, expected in [("top", MSO_ANCHOR.TOP), ("bottom", MSO_ANCHOR.BOTTOM), ("middle", MSO_ANCHOR.MIDDLE)]:
+        layer["vertical_align"] = anchor
+        write_pptx(system, [{"id": "page", "pattern": "cover", "slots": {"title": "Two\nlines"}}], {}, None, file)
+        assert Presentation(file).slides[0].shapes[0].text_frame.vertical_anchor == expected
 
 
 def test_edits_are_page_specific_and_keep_the_confirmed_manuscript():

@@ -72,7 +72,9 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 
 Open `first-draft/deck.html`. The single-file HTML remains editable offline; direct in-page PPTX/PDF downloads require the local editor.
 
-**Export scope:** native text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. Native tables and data-linked charts are not integrated into the standard exporter. A visually editable chart made of shapes is not a data-linked PowerPoint chart. [Production and limits](ppt-design-system/references/workflow.en.md#produce-and-edit-a-complete-deck)
+**Export scope:** native text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. The editor/export path also supports small native tables and data-linked bar/line charts, plus optional fitting among reviewed recipe variants. [Trial usage and limits](ppt-design-system/references/composition-fit.en.md) · [Production and limits](ppt-design-system/references/workflow.en.md#produce-and-edit-a-complete-deck)
+
+The local correction also checks reviewed raster-logo/footer regions and actual line capacity, and makes chart units, ticks and legend display order explicit. Six frozen candidate runs passed browser regression; two full decks were independently rendered in LibreOffice. Source-region annotation and Microsoft PowerPoint acceptance remain separate review steps. See the current overlap-repair evidence and limits below.
 
 ## Use stories and reviewed examples
 
@@ -89,6 +91,13 @@ Open `first-draft/deck.html`. The single-file HTML remains editable offline; dir
 These are bounded historical examples, not claims that every reference or model behaves identically. Templates, private inputs, generated decks and test output are not bundled with this documentation.
 
 ## Latest update
+
+- Corrected native text leading and inherited top/middle/bottom anchors; browser audits inspect the fonts that actually render. Explicitly registered local font assets can travel in offline HTML with their source/license evidence.
+- The editor, browser audit and PDF export share collision checks, including hidden pages and text entering chart frames. Grouped charts need space for every category/series label; invisible table ink/paper bindings are rejected.
+- Two contrasting public SlidesCarnival templates each produced a reviewed 12-page production adaptation, replayed three times. Twenty-four native pages were rendered in LibreOffice; both editor paths passed edit/Undo/offline reopen, PPTX/PDF downloads and deliberate collision rejection. 70 Python tests plus five subtests, nine browser tests and nine documentation-checker tests passed locally.
+- These production layouts were reviewed by the agent. The independent extraction/selection trial did not establish autonomous density or layout stability, and source replay failures remain separate. Microsoft PowerPoint UI, WPS and Windows compatibility are not established by this regression. [Repair workflow and limits](ppt-design-system/references/reproducibility.en.md#local-font-files-and-collision-repair)
+
+### Earlier documentation update
 
 - All 15 reference guides now have English editions and reciprocal language links. English documentation stays English through internal navigation; automated checks reject missing translations, broken anchors and accidental Chinese fallbacks.
 - Added the conditional imagery-and-direction selection entry; Extract → Reuse → Make remains unchanged.

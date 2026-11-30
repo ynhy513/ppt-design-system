@@ -1,6 +1,7 @@
 """Compare reviewed title, text, and highlight layers against the original design pack."""
 
 import argparse
+from math import isfinite
 from pathlib import Path
 
 from design_replay import TOKEN_GROUPS, load, require, used_tokens
@@ -44,6 +45,9 @@ def check_inherited_layout(source, production, review):
             if expected != after.get(key):
                 errors.append(f"{identifier} → {target}: {key} {expected} → {after.get(key)}")
         if before["kind"] == after["kind"] == "text":
+            if before.get("vertical_align", "middle") != after.get("vertical_align", "middle"):
+                errors.append(f"{identifier} → {target}: vertical_align changed")
+        if before["kind"] == after["kind"] and before["kind"] in {"text", "chart", "table"}:
             expected = source["tokens"]["type"][before["type"]]
             if "size" in binding:
                 require(0 < binding["size"] <= expected["size"], f"{identifier}: reviewed size must fit the source scale")
@@ -58,6 +62,17 @@ def check_inherited_layout(source, production, review):
                 errors.append(f"{identifier} → {target}: tracking changed")
             if source["tokens"]["colors"][before["ink"]] != production["tokens"]["colors"][after["ink"]]:
                 errors.append(f"{identifier} → {target}: text color changed")
+        if before["kind"] == after["kind"] and before["kind"] in {"chart", "table"}:
+            if before.get("chart_type") != after.get("chart_type"):
+                errors.append(f"{identifier}: chart type changed")
+            old_colors = [source["tokens"]["colors"][x] for x in before.get("palette", [])]
+            new_colors = [production["tokens"]["colors"][x] for x in after.get("palette", [])]
+            if old_colors != new_colors:
+                errors.append(f"{identifier}: series colors changed")
+            for field in ("fill", "stroke", "header_fill", "weight"):
+                group = TOKEN_GROUPS[field]
+                if source["tokens"][group].get(before.get(field)) != production["tokens"][group].get(after.get(field)):
+                    errors.append(f"{identifier}: {field} changed")
         if before["kind"] == after["kind"] and before["kind"] in {"box", "image", "line", "curve"}:
             for field in ("fill", "stroke", "radius", "weight"):
                 group = TOKEN_GROUPS[field]
@@ -113,6 +128,30 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
         results[name] = {"source_pattern": review["source_pattern"], "layers": review["layers"]}
         if review.get("background"):
             results[name]["background"] = background_color(source, review["source_pattern"])
+        capacity = review.get("text_capacity", {})
+        require(isinstance(capacity, dict), f"{name}: text_capacity must map text layer IDs to line counts")
+        text_layers = {layer["id"] for layer in production["patterns"][name]["layers"] if layer["kind"] == "text"}
+        require(capacity.keys() <= text_layers and all(type(v) is int and v >= 1 for v in capacity.values()),
+                f"{name}: text_capacity needs known text layers and positive line counts")
+        if capacity:
+            results[name]["text_capacity"] = capacity
+        regions = review.get("protected_regions", [])
+        require(isinstance(regions, list) and (not regions or review.get("background")),
+                f"{name}: protected regions require a reviewed background")
+        identifiers = set()
+        for region in regions:
+            require(isinstance(region, dict) and region.keys() == {"id", "box", "reason", "evidence"},
+                    f"{name}: protected region needs id, box, reason and evidence")
+            require(all(isinstance(region[k], str) and region[k].strip() for k in ("id", "reason", "evidence"))
+                    and region["id"] not in identifiers, f"{name}: invalid protected region metadata")
+            identifiers.add(region["id"])
+            box = region["box"]
+            require(isinstance(box, list) and len(box) == 4 and all(
+                type(v) in (int, float) and isfinite(v) and 0 <= v <= 100 for v in box)
+                and min(box[2:]) > 0 and box[0] + box[2] <= 100 and box[1] + box[3] <= 100,
+                f"{name}: invalid protected region box")
+        if regions:
+            results[name]["protected_regions"] = regions
     for page in pages:
         pattern = page["pattern"]
         edited_boxes = (boxes or {}).get(page["id"], {})

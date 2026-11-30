@@ -2,7 +2,7 @@
 const { createHash } = require('node:crypto');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { checkRenderedInheritance, checkRenderedText, readOptionalReport } = require('./replay_inheritance.cjs');
+const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport } = require('./replay_inheritance.cjs');
 
 function readFixedAssetRequirements(input) {
   const receipt = readOptionalReport(input, 'receipt.json');
@@ -92,6 +92,8 @@ async function main() {
       });
       issues.push(...await checkRenderedText(pages, { collisions: true }));
       issues.push(...await checkRenderedInheritance(pages, inheritance));
+      const fontReview = await checkRenderedFonts(page);
+      issues.push(...fontReview.issues);
       issues.push(...await checkFixedAssets(page, requiredAssets));
       const screenshots = {};
       if (!issues.length && width === 1200) {
@@ -101,7 +103,8 @@ async function main() {
           screenshots[id] = createHash('sha256').update(png).digest('hex');
         }
       }
-      checks.push({ width, pages: await pages.count(), requiredFixedAssetChecks: requiredAssets.length, issues, screenshots });
+      checks.push({ width, pages: await pages.count(), requiredFixedAssetChecks: requiredAssets.length,
+        fonts: fontReview.fonts, issues, screenshots });
     }
     const passed = errors.length === 0 && checks.every(check => check.issues.length === 0);
     console.log(JSON.stringify({ passed, browser: browser.version(), errors, checks }, null, 2));

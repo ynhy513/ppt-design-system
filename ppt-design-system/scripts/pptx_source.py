@@ -149,7 +149,47 @@ def text_style(shape, theme, deck):
     if color is None and presets and len(set(presets)) == 1:
         color = {"white": "FFFFFF", "black": "000000"}.get(presets[0])
     tf = shape.text_frame
+    owners = [("shape", shape)]
+    inherited = []
+    if shape.is_placeholder:
+        slide = shape.part.slide
+        layout = slide.slide_layout
+        by_index = {s.placeholder_format.idx: s for s in layout.placeholders}
+        parent = by_index.get(shape.placeholder_format.idx)
+        if parent is not None:
+            owners.append(("layout", parent))
+            role = parent.placeholder_format.type
+            master_role = PP_PLACEHOLDER.TITLE if role == PP_PLACEHOLDER.CENTER_TITLE else (
+                PP_PLACEHOLDER.BODY if role == PP_PLACEHOLDER.OBJECT else role)
+            owners.extend(("master-placeholder", s) for s in layout.slide_master.placeholders
+                          if s.placeholder_format.type == master_role)
+        # Candidate defaults currently cover level one only; don't apply them to nested lists.
+        if all(para.level == 0 for para in tf.paragraphs):
+            inherited = placeholder_type(shape, by_index, layout.slide_master, theme)
+    vertical, vertical_origin = "top", "drawingml-default"
+    unsupported = None
+    for origin, owner in owners:
+        props = owner._element.xpath("./p:txBody/a:bodyPr")
+        anchor = props[0].get("anchor") if props else None
+        if anchor:
+            vertical = {"t": "top", "ctr": "middle", "b": "bottom"}.get(anchor)
+            unsupported = anchor if vertical is None else None
+            vertical_origin = origin
+            break
+    resolved, origins = {"font": font, "pt": pt, "align": align_of(shape)}, {}
+    for key in resolved:
+        if resolved[key] is not None:
+            origins[key] = "shape"
+        else:
+            candidate = next((item for item in inherited if key in item), None)
+            if candidate:
+                resolved[key], origins[key] = candidate[key], candidate["origin"]
+    if resolved["font"] in {"+mj-lt", "+mn-lt"}:
+        resolved["font"] = theme[2].get({"+mj-lt": "title", "+mn-lt": "body"}[resolved["font"]])
     return {"align": align_of(shape), "font": font, "pt": pt, "color": color,
+            "resolved_type": resolved, "resolved_type_origins": origins,
+            "vertical_align": vertical, "vertical_align_origin": vertical_origin,
+            "unsupported_anchor": unsupported,
             "insets": [round(tf.margin_left / deck.slide_width, 4),
                        round(tf.margin_top / deck.slide_height, 4),
                        round(tf.margin_right / deck.slide_width, 4),

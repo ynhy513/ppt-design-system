@@ -20,7 +20,9 @@ from PIL import Image
 from check_inherited_layout import verify_inherited_layout
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
+from design_replay import font_styles
 from native_deck import write_pptx
+from data_layers import parse_data, config
 from check_style_selection import add_selection_arguments, production_preflight
 from package_design import MANIFEST, ZIP_ROOT, check_directory, check_zip
 
@@ -54,6 +56,8 @@ def editor_model(system, plan, grammar, trace, manuscript):
                 boxes[key] = layer["box"]
             if "slot" in layer:
                 entry = {"layer": key, "slot": layer["slot"], "kind": layer["kind"]}
+                if layer["kind"] in {"chart", "table"}:
+                    entry["dataStyle"] = config(layer, system)
                 if "underline_slot" in layer:
                     entry["underline"] = layer["underline_slot"]
                 layers.append(entry)
@@ -108,9 +112,11 @@ def apply_edits(plan, model, edits, originals):
         fields = {entry["slot"]: entry for entry in spec["layers"]}
         for slot, value in patch.get("slots", {}).items():
             entry = fields.get(slot)
-            require(entry and entry["kind"] == "text" and isinstance(value, str) and value.strip()
+            require(entry and entry["kind"] in {"text", "chart", "table"} and isinstance(value, str) and value.strip()
                     and len(value) <= entry["limit"] and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value),
                     f"Invalid text or character limit exceeded on {key}/{slot}")
+            if entry["kind"] in {"chart", "table"}:
+                parse_data(value, entry["kind"])
             page["slots"][slot] = value
             if underline := entry.get("underline"):
                 phrase = page["slots"][underline]
@@ -137,7 +143,9 @@ def editable_html(static_html, model, edits, export_token=None):
 
     chrome = (EDITOR / "deck-editor.html").read_text(encoding="utf-8")
     style = (EDITOR / "deck-editor.css").read_text(encoding="utf-8")
-    script = (EDITOR / "deck-editor.js").read_text(encoding="utf-8")
+    script = ((EDITOR / "layout-review.cjs").read_text(encoding="utf-8") + "\n"
+              + (EDITOR / "data-editor.js").read_text(encoding="utf-8") + "\n"
+              + (EDITOR / "deck-editor.js").read_text(encoding="utf-8"))
     export = payload("deck-export", export_token) if export_token else ""
     return (static_html.replace("<title>Design system replay</title>", "<title>演示与编辑</title>", 1)
             .replace("</style><main>", f"</style><style>{style}</style>{chrome}<main>", 1)
@@ -192,6 +200,9 @@ def make(args, stage, *, export_token=None):
                 used_stock[file] = stock_photos[file]
     if used_stock:
         model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
+    if review_path := getattr(args, "inheritance_review", None):
+        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
+        model["base"] = sha256(snapshot([model["base"], model["inheritance"]]).encode()).hexdigest()
     edits = load(args.edits) if args.edits else empty_edits(model)
     originals = set()
     if args.source:
@@ -217,8 +228,9 @@ def make(args, stage, *, export_token=None):
         return content_asset(name)
 
     draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset)
-    base = render(system, plan["pages"], draw, asset)
-    replay = render(system, pages, draw, asset, boxes)
+    fonts = font_styles(pack / "assets")
+    base = render(system, plan["pages"], draw, asset, fonts=fonts)
+    replay = render(system, pages, draw, asset, boxes, fonts=fonts)
     (stage / "deck.html").write_text(editable_html(base, model, edits, export_token), encoding="utf-8")
     (stage / "replay.html").write_text(replay, encoding="utf-8")
     (stage / "storyboard.md").write_text(storyboard_text(model, adjusted, trace), encoding="utf-8")
@@ -234,8 +246,17 @@ def make(args, stage, *, export_token=None):
                       "reason": "Native PPTX uses regular/bold flags; exact CSS weight needs target-font verification."}
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
     save_json(stage / "make-report.json", {"pages": len(pages), "base": model["base"],
+              "font_verification": "Pending actual-font browser audit; native target fonts require separate inspection. Generation is not source-replay approval.",
+              "html_embedded_fonts": [{k: face[k] for k in ("family", "file", "sha256", "weight", "style", "license_file")}
+                                      for face in load(pack / "assets/assets-manifest.json").get("font_faces", [])],
+              "native_font_files_embedded": False,
               "native_pptx": not args.html_only, "fixed_assets": fixed_hashes, "stock_photos": stock_hashes,
               "content_assets": content_hashes,
+              "data_layers": [{"page": page["id"], "layer": layer["id"], "kind": layer["kind"],
+                               "chart_type": layer.get("chart_type")} for page in pages
+                              for layer in system["patterns"][page["pattern"]]["layers"] if layer["kind"] in {"chart", "table"}],
+              "native_chart_layout_limit": "PowerPoint manages chart labels and plot geometry; chart tracking/leading may differ. Compare the target render with HTML before delivery.",
+              "native_table_layout_limit": "Native clients may expand table rows. Inspect the rendered table and adjacent captions at the inherited font size.",
               "edited_pages": list(edits["pages"]), "native_weight_limits": weight_limits if not args.html_only else []})
     return True
 
