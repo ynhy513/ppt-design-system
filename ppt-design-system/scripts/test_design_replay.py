@@ -84,6 +84,23 @@ def test_typography_retains_precise_weight_tracking_and_safe_unicode_font(design
         check_system(design_system)
 
 
+def test_vertical_alignment_is_rendered_and_inherited(design_system):
+    original = deepcopy(design_system)
+    layer = design_system["patterns"]["editorial"]["layers"][0]
+    review = {"source_pattern": "editorial", "production_pattern": "editorial", "layers": {"title": {}}}
+    layer["vertical_align"] = "middle"
+    assert not check_inherited_layout(original, design_system, review)  # Legacy default.
+    for anchor, css in [("top", "flex-start"), ("bottom", "flex-end")]:
+        layer["vertical_align"] = anchor
+        check_system(design_system)
+        draw, _, _ = make_renderer(design_system, None, set())
+        assert f"align-items:{css}" in draw(layer, {"title": "Two\nlines"}, "p1")
+        assert any("vertical_align" in x for x in check_inherited_layout(original, design_system, review))
+    layer["vertical_align"] = "justify"
+    with pytest.raises(ValidationError):
+        check_system(design_system)
+
+
 def test_excluded_family_cannot_enter_via_a_color_token(design_system):
     design_system["token_rules"]["colors.ink"] = "guest-rule"
     with pytest.raises(ValueError, match="Excluded source evidence"):

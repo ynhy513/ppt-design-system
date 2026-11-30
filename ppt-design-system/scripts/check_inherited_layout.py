@@ -44,6 +44,9 @@ def check_inherited_layout(source, production, review):
             expected = binding.get("box", before.get(key)) if key == "box" else before.get(key)
             if expected != after.get(key):
                 errors.append(f"{identifier} → {target}: {key} {expected} → {after.get(key)}")
+        if before["kind"] == after["kind"] == "text":
+            if before.get("vertical_align", "middle") != after.get("vertical_align", "middle"):
+                errors.append(f"{identifier} → {target}: vertical_align changed")
         if before["kind"] == after["kind"] and before["kind"] in {"text", "chart", "table"}:
             expected = source["tokens"]["type"][before["type"]]
             if "size" in binding:

@@ -87,8 +87,11 @@ def write_pptx(system, pages, boxes, asset, output):
         obj = shapes.add_textbox(*emu(bounds))
         tf = obj.text_frame
         tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-        tf.word_wrap, tf.vertical_anchor, tf.auto_size = True, MSO_ANCHOR.MIDDLE, MSO_AUTO_SIZE.NONE
+        tf.word_wrap, tf.auto_size = True, MSO_AUTO_SIZE.NONE
+        tf.vertical_anchor = {"top": MSO_ANCHOR.TOP, "middle": MSO_ANCHOR.MIDDLE,
+                              "bottom": MSO_ANCHOR.BOTTOM}[layer.get("vertical_align", "middle")]
         style = tokens["type"][layer["type"]]
+        size_pt = font_width / 12700 * style["size"] / 100
         fonts = [name.strip() for name in style["font"].split(",")]
         font = next((name for name in fonts if name not in {"sans-serif", "serif", "monospace"}), "Arial")
         east_asian = next((name for name in fonts if name.startswith(("PingFang", "Microsoft YaHei", "Noto Sans CJK",
@@ -102,7 +105,9 @@ def write_pptx(system, pages, boxes, asset, output):
         for i, row in enumerate(value.split("\n")):
             para = tf.add_paragraph() if i else tf.paragraphs[0]
             para.space_before = para.space_after = Pt(0)
-            para.line_spacing = style["leading"]
+            # Relative native leading multiplies the font's intrinsic line height again.
+            para.line_spacing = Pt(size_pt * style["leading"])
+            para.font.size, para.font.name = Pt(size_pt), font
             para.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}[layer["align"]]
             marks = sorted({0, len(row), *(index - offset for index in (start, end)
                                            if start >= 0 and offset < index < offset + len(row))})
@@ -112,7 +117,7 @@ def write_pptx(system, pages, boxes, asset, output):
                 run.font.name, run.font.bold = font, style["weight"] >= 600
                 if style.get("italic"):
                     run.font.italic = True
-                run.font.size = Pt(font_width / 12700 * style["size"] / 100)
+                run.font.size = Pt(size_pt)
                 if "tracking" in style:
                     run._r.get_or_add_rPr().set("spc", str(round(run.font.size.pt * style["tracking"] * 100)))
                 run.font.color.rgb = color(layer["ink"], paint)

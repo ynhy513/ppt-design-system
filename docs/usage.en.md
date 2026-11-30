@@ -63,7 +63,7 @@ Provide a reviewed pack, confirmed manuscript and required content images. Choos
 
 The current editor has Chinese labels: **编辑** = Edit, **导出** = Export, **可编辑 PPTX** = Editable PPTX, **另存 HTML** = Save HTML, **撤销** = Undo. This documentation language switch does not change the editor's interface language.
 
-Standard PPTX export supports text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. Native tables and data-linked charts are not integrated. HTML chart text/shape editing does not automatically rescale marks. [Local commands and limits](../ppt-design-system/references/workflow.en.md#direct-export-from-the-editor)
+Standard PPTX export supports text, images, basic shapes, straight arrows, single-segment cubic Bézier curves and groups. Small native tables and data-linked grouped bars/lines are supported through the reviewed data-layer contracts. Use Apply data for linked edits; ordinary text/shape labels and independent prose totals do not recalculate. The editor checks collisions across all pages before export. [Data layers and bounds](../ppt-design-system/references/composition-fit.en.md) [Local commands and limits](../ppt-design-system/references/workflow.en.md#direct-export-from-the-editor)
 
 ## Walkthrough: a ten-page return pilot
 

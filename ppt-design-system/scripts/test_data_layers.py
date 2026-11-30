@@ -11,7 +11,7 @@ from pptx import Presentation
 from xml.etree import ElementTree as ET
 from io import BytesIO
 
-from data_layers import parse_data, axis_max
+from data_layers import parse_data, axis_max, chart_frame
 from design_replay import check_system, check_plan, make_renderer
 from check_inherited_layout import check_inherited_layout
 from native_deck import write_pptx
@@ -23,6 +23,15 @@ from test_design_replay import design_system
 
 CHART = {"categories": ["Q1", "Q2", "Q3"], "series": [{"name": "Adoption", "values": [20, None, 65]}], "unit": "%"}
 TABLE = {"headers": ["Measure", "Result"], "rows": [["Adoption", "65%"], ["Missing", "—"]]}
+
+
+def test_four_grouped_categories_need_room_for_each_series_label():
+    data = {"categories": ["Focus", "Studio", "Meeting", "Workshop"], "unit": "handovers", "series": [
+        {"name": "Recorded", "values": [72, 48, 40, 24]}, {"name": "Complete", "values": [56, 36, 30, 18]}]}
+    c = {"width": 1296, "height": 279, "size": 31.11, "chartType": "bar"}
+    with pytest.raises(ValueError, match="grouped category/value labels"):
+        chart_frame(data, c)
+    assert chart_frame(data, {**c, "height": 585})
 
 
 @pytest.mark.parametrize("data,kind", [
@@ -87,12 +96,18 @@ def test_data_html_and_native_workbook_keep_missing_and_literal_text(data_pack, 
     deck = Presentation(file); chart = deck.slides[0].shapes[1].chart
     assert list(chart.series[0].values) == [20, None, 65]
     assert chart.value_axis.minimum_scale == 0 and chart.value_axis.maximum_scale == 100
+    assert chart._chartSpace.xpath('.//c:catAx/c:tickLblSkip')[0].get('val') == '1'
+    assert chart._chartSpace.xpath('.//c:catAx/c:tickMarkSkip')[0].get('val') == '1'
     with ZipFile(BytesIO(chart.part.chart_workbook.xlsx_part.blob)) as workbook:
         sheet = ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
         ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
         cells = {c.get("r"): c.findtext("s:v", namespaces=ns) for c in sheet.findall(".//s:c", ns)}
         assert cells["B2"] == "20" and cells.get("B3") is None and cells["B4"] == "65"
     assert deck.slides[0].shapes[2].table.cell(2,1).text == "—"
+    invisible = deepcopy(s)
+    invisible["patterns"]["editorial"]["layers"][-1]["header_fill"] = "ink"
+    with pytest.raises(ValueError, match="Table text uses the same color"):
+        write_pptx(invisible, [page], {}, None, tmp_path / "invisible.pptx")
     spacing = deck.slides[0].shapes[2].table.cell(2,1)._tc.xpath('.//a:lnSpc/a:spcPts')
     assert len(spacing) == 1  # Absolute leading avoids font-metric-dependent row inflation.
     changed = deepcopy(CHART); changed["series"][0]["values"][0] = 45

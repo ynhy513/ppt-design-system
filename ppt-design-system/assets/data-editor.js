@@ -28,7 +28,8 @@ window.DeckData = (() => {
   };
   const fits = (d,c) => c.kind === 'table' || c.palette.length >= d.series.length
     && (c.chartType !== 'line' || d.categories.length >= 2)
-    && c.width-c.size*3.5 > c.width*.29 && c.height-c.size*2 > c.size*(2.7+d.categories.length);
+    && c.width-c.size*3.5 > c.width*.29 && c.height-c.size*2 > c.size*(2.7+d.categories.length)
+    && (c.chartType !== 'bar' || (c.height-c.size*4.7)/d.categories.length >= c.size*d.series.length*1.4);
   function table(d, c, hidden = false) {
     const el = document.createElement('table');
     el.className = hidden ? 'data-alternative' : 'data-table';

@@ -93,6 +93,8 @@ HTML 输出图表 SVG 和无障碍数据表，或可见语义表格。在编辑�
 
 PPTX 输出带内嵌工作簿的原生图表，或可编辑单元格的原生表格。图表绘图区与标签几何由 PowerPoint 管理，HTML 与 PPTX 不保证像素一致。专有字体可能替换，原生字重采用常规/粗体标记。声称兼容前须在目标 PowerPoint 中实际打开、编辑、保存、重开并检查截图。只存在内嵌工作簿或浏览器截图不能证明兼容。试验证据中分别保留冻结包哈希与生产延展。
 
+分组条形图在扣除图例、单位和坐标轴空间后，每个类别至少预留 `1.4 × 字号 × 系列数` 的绘图区高度。HTML、离线编辑及原生写入共用此下限；这是保守的容量筛查，不是原生排版通过证明。失败时选择已审阅的更高构图或拆图，保留继承字号。原生类别轴显式设为间隔 1 及水平文字。单独设置 [OOXML 间隔字段](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.charts.ticklabelskip?view=openxml-3.0.1) 未能阻止本轮 LibreOffice 漏标签；其[坐标轴导入器](https://github.com/LibreOffice/core/blob/master/oox/source/drawingml/chart/axisconverter.cxx)还会区别处理显式的零旋转。渲染及改数后，逐一检查所有类别和值是否可见、顺序正确并与条形分开。工作簿正确不能证明标签显示完整，也不能据此声称 Microsoft PowerPoint 已兼容。
+
 ## 分支试验证据
 
 2026-11-29 的本地试验使用同一份五页模拟稿，套用两份此前已审阅的公开来源设计研究：Mailchimp 风格编辑版与 Vercel 风格技术版。这不是新的公司官方模板，也不是从头提取的基准测试。两套都保留窄标题失败稿，选中已审阅的宽构图，字号和字距不变。两套各五页通过 1200/390 px Chromium 检查。源包全部文件哈希及全部样式 token 保持不变；每套三个数据版式标记为生产延展。

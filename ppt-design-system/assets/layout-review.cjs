@@ -79,5 +79,79 @@ function reviewRenderedInheritance(slides, inheritance) {
     return issues;
 }
 
+function reviewRenderedText(slides, collisions = true) {
+    const issues = [];
+    const context = document.createElement('canvas').getContext('2d');
+    for (const slide of slides) {
+      const glyphs = [];
+      for (const text of slide.querySelectorAll('.text')) {
+        const span = text.querySelector('span');
+        if (!span) continue;
+        const style = getComputedStyle(span);
+        context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const range = document.createRange();
+        // pre-wrap can place a trailing space beyond the line box. Measure ink-bearing text.
+        const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+        const lines = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const match of node.data.matchAll(/\S+/gu)) {
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            const metrics = context.measureText(match[0]);
+            for (const rect of range.getClientRects()) {
+              // DOM ranges include the font's ascent/descent box, not just painted glyphs.
+              // Use ink metrics only when they describe the same rendered font box.
+              const valid = Number.isFinite(metrics.fontBoundingBoxAscent) &&
+                Math.abs(metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent - rect.height) < 2;
+              lines.push(valid ? {left:rect.left,right:rect.right,
+                top:rect.top+metrics.fontBoundingBoxAscent-metrics.actualBoundingBoxAscent,
+                bottom:rect.top+metrics.fontBoundingBoxAscent+metrics.actualBoundingBoxDescent} : rect);
+            }
+          }
+        }
+        const slot = text.getBoundingClientRect();
+        const motif = text.closest('.motif');
+        const name = motif ? `${motif.dataset.layer}/${text.dataset.layer}` : text.dataset.layer;
+        if (lines.some(line => line.left < slot.left - 1 || line.right > slot.right + 1 ||
+                               line.top < slot.top - 1 || line.bottom > slot.bottom + 1)) {
+          issues.push(`${slide.id}/${name}: text exceeds its slot`);
+        }
+        if (!collisions) continue;
+        for (const { name: other, lines: otherLines } of glyphs) {
+          const overlaps = lines.some(a => otherLines.some(b =>
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+          if (overlaps) issues.push(`${slide.id}: ${name} collides with ${other}`);
+        }
+        glyphs.push({ name, lines });
+      }
+      for (const layer of slide.querySelectorAll('.data-layer')) {
+        const box=layer.getBoundingClientRect();
+        if (collisions && glyphs.some(g => g.lines.some(a =>
+            Math.min(a.right,box.right)-Math.max(a.left,box.left)>1 &&
+            Math.min(a.bottom,box.bottom)-Math.max(a.top,box.top)>1)))
+          issues.push(`${slide.id}/${layer.dataset.layer}: page text overlaps the data frame`);
+        const marks=[...layer.querySelectorAll('svg text, .data-table td, .data-table th')];
+        const measured=[];
+        for(const mark of marks){
+          const range=document.createRange();range.selectNodeContents(mark);
+          const lines=[...range.getClientRects()];
+          if(lines.some(r=>r.left<box.left-1||r.right>box.right+1||r.top<box.top-1||r.bottom>box.bottom+1))
+            issues.push(`${slide.id}/${layer.dataset.layer}: data label exceeds its frame`);
+          if(collisions && lines.some(a=>measured.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1
+              &&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)))
+            issues.push(`${slide.id}/${layer.dataset.layer}: data labels collide`);
+          measured.push(...lines);
+        }
+        if(collisions && measured.some(a=>glyphs.some(g=>g.lines.some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1
+            &&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1))))
+          issues.push(`${slide.id}/${layer.dataset.layer}: data labels collide with page text`);
+      }
+    }
+    return issues;
+}
+
 if (typeof module !== 'undefined' && module.exports) module.exports = reviewRenderedInheritance;
 else globalThis.DeckLayoutReview = reviewRenderedInheritance;
+
+reviewRenderedInheritance.text = reviewRenderedText;

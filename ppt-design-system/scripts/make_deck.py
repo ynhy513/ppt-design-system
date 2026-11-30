@@ -20,6 +20,7 @@ from PIL import Image
 from check_inherited_layout import verify_inherited_layout
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
+from design_replay import font_styles
 from native_deck import write_pptx
 from data_layers import parse_data, config
 from check_style_selection import add_selection_arguments, production_preflight
@@ -227,8 +228,9 @@ def make(args, stage, *, export_token=None):
         return content_asset(name)
 
     draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset)
-    base = render(system, plan["pages"], draw, asset)
-    replay = render(system, pages, draw, asset, boxes)
+    fonts = font_styles(pack / "assets")
+    base = render(system, plan["pages"], draw, asset, fonts=fonts)
+    replay = render(system, pages, draw, asset, boxes, fonts=fonts)
     (stage / "deck.html").write_text(editable_html(base, model, edits, export_token), encoding="utf-8")
     (stage / "replay.html").write_text(replay, encoding="utf-8")
     (stage / "storyboard.md").write_text(storyboard_text(model, adjusted, trace), encoding="utf-8")
@@ -244,6 +246,10 @@ def make(args, stage, *, export_token=None):
                       "reason": "Native PPTX uses regular/bold flags; exact CSS weight needs target-font verification."}
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
     save_json(stage / "make-report.json", {"pages": len(pages), "base": model["base"],
+              "font_verification": "Pending actual-font browser audit; native target fonts require separate inspection. Generation is not source-replay approval.",
+              "html_embedded_fonts": [{k: face[k] for k in ("family", "file", "sha256", "weight", "style", "license_file")}
+                                      for face in load(pack / "assets/assets-manifest.json").get("font_faces", [])],
+              "native_font_files_embedded": False,
               "native_pptx": not args.html_only, "fixed_assets": fixed_hashes, "stock_photos": stock_hashes,
               "content_assets": content_hashes,
               "data_layers": [{"page": page["id"], "layer": layer["id"], "kind": layer["kind"],

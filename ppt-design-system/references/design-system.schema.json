@@ -160,6 +160,7 @@
           "fill": {"$ref": "#/$defs/id"}, "ink": {"$ref": "#/$defs/id"}, "type": {"$ref": "#/$defs/id"},
           "radius": {"$ref": "#/$defs/id"}, "stroke": {"$ref": "#/$defs/id"}, "weight": {"$ref": "#/$defs/id"},
           "align": {"enum": ["left", "center", "right"]},
+          "vertical_align": {"enum": ["top", "middle", "bottom"]},
           "points": {"type": "array", "minItems": 2, "maxItems": 30, "items": {"$ref": "#/$defs/point"}},
           "arrow": {"type": "boolean"},
           "fit": {"enum": ["cover", "contain", "fill"]},

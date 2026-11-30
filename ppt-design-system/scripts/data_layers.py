@@ -66,6 +66,9 @@ def axis_max(data):
 def config(layer, system):
     colors = system["tokens"]["colors"]
     style = system["tokens"]["type"][layer["type"]]
+    if layer["kind"] == "table":
+        require(all(colors[layer["ink"]].lower() != colors[layer[key]].lower() for key in ("fill", "header_fill")),
+                "Table text uses the same color as its paper or header; select a readable source palette binding")
     return {"kind": layer["kind"], "chartType": layer.get("chart_type"),
             "width": layer["box"][2] * 16, "height": layer["box"][3] * 9,
             "font": style["font"], "size": style["size"] * 16, "leading": style["leading"],
@@ -101,10 +104,19 @@ def table_html(data, c, hidden=False):
             f'<thead>{body[0]}</thead><tbody>{"".join(body[1:])}</tbody></table>')
 
 
-def chart_html(data, c):
+def chart_frame(data, c):
     W, H, fs = c["width"], c["height"], c["size"]
     left, top, right, bottom = W * .29, fs * 2.7, W - fs * 3.5, H - fs * 2
     require(right > left and bottom > top + fs * len(data["categories"]), "Chart frame is too small for its type size")
+    if c["chartType"] == "bar":
+        require((bottom - top) / len(data["categories"]) >= fs * len(data["series"]) * 1.4,
+                "Chart frame is too small for grouped category/value labels; use a taller reviewed layout or split the exhibit, preserving type size")
+    return left, top, right, bottom
+
+
+def chart_html(data, c):
+    W, H, fs = c["width"], c["height"], c["size"]
+    left, top, right, bottom = chart_frame(data, c)
     require(len(c["palette"]) >= len(data["series"]), "Chart needs a color for each series")
     maximum = axis_max(data)
     parts = []
@@ -168,6 +180,8 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.oxml.xmlchemy import OxmlElement
     data = parse_data(value, layer["kind"]); c = config(layer, system)
+    if layer["kind"] == "chart":
+        chart_frame(data, c)
     rgb = lambda value: RGBColor.from_string(value.lstrip('#'))
     font_size = slide_width / 12700 * system["tokens"]["type"][layer["type"]]["size"] / 100
     font = c["font"].split(',')[0].strip()
@@ -213,6 +227,12 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     chart.value_axis.minimum_scale = 0; chart.value_axis.maximum_scale = axis_max(data)
     chart.value_axis.major_unit = axis_max(data) / 4
     chart.value_axis.tick_labels.number_format = '0.##'
+    # The native client's automatic interval can silently hide categories in small frames.
+    for tag in ("tickLblSkip", "tickMarkSkip"):
+        interval = OxmlElement("c:" + tag); interval.set("val", "1")
+        successors = ("c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst") if tag == "tickLblSkip" else ("c:noMultiLvlLbl", "c:extLst")
+        chart.category_axis._element.insert_element_before(interval, *successors)
+    chart.category_axis._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}auto").set("val", "0")
     if chart.has_title:
         title = chart.chart_title
         title.text_frame.text = data["unit"]
@@ -237,6 +257,8 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     for axis in [chart.category_axis, chart.value_axis]:
         axis.tick_labels.font.name = font; axis.tick_labels.font.size = Pt(font_size)
         axis.tick_labels.font.color.rgb = rgb(c["ink"])
+    # Explicit horizontal text also prevents LibreOffice's implicit label suppression.
+    chart.category_axis._element.xpath('./c:txPr/a:bodyPr')[0].set('rot', '0')
     chart.value_axis.has_major_gridlines = True
     chart.value_axis.major_gridlines.format.line.color.rgb = rgb(c["edge"])
     plot = chart.plots[0]; plot.has_data_labels = True

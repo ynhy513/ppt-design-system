@@ -162,16 +162,8 @@
   }
 
   function warning() {
-    let count = 0;
-    for (const layer of page().querySelectorAll('.text')) {
-      const rect = layer.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(layer.querySelector('span'));
-      if ([...range.getClientRects()].some(line => line.top < rect.top - 1 || line.bottom > rect.bottom + 1
-        || line.left < rect.left - 1 || line.right > rect.right + 1)) count++;
-    }
-    const issues = DeckLayoutReview([page()], model.inheritance || {});
-    byId('layout-warning').textContent = [count ? count + ' 处文字可能超出槽位' : '', issues.length ? issues.length + ' 处继承或背景保留区域检查未通过' : ''].filter(Boolean).join(' · ');
+    const issues = [...DeckLayoutReview([page()], model.inheritance || {}), ...DeckLayoutReview.text([page()])];
+    byId('layout-warning').textContent = issues.length ? '排版检查未通过：' + issues.slice(0, 3).join(' · ') : '';
   }
 
   function friendly(id) {
@@ -265,8 +257,17 @@
   async function exportFile(format) {
     const buttons = ['export-pptx', 'export-pdf'].map(byId);
     if (buttons[0].disabled) return;
-    const issues = DeckLayoutReview(articles, model.inheritance || {});
-    if (issues.length) { status('请先调整排版（' + issues[0].split(':')[0] + '）：检查行数容量或背景保留区域'); return; }
+    byId('export-menu').open = false;
+    await document.fonts.ready;
+    const hidden = articles.map(slide => slide.hidden);
+    let issues;
+    try {
+      articles.forEach(slide => { slide.hidden = false; });
+      issues = [...DeckLayoutReview(articles, model.inheritance || {}), ...DeckLayoutReview.text(articles)];
+    } finally {
+      articles.forEach((slide, index) => { slide.hidden = hidden[index]; });
+    }
+    if (issues.length) { status('请先调整排版：' + issues[0]); return; }
     const current = JSON.stringify(edits);
     buttons.forEach(button => { button.disabled = true; });
     byId('export-menu').open = false;
@@ -320,6 +321,7 @@
       setEditing(true);
     }
     status(Object.keys(edits.pages).length ? '已加载修改' : '');
+    document.fonts.ready.then(warning);
   });
 
   byId('previous').onclick = () => showPage(active - 1);

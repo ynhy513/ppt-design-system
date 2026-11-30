@@ -12,7 +12,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from jsonschema import ValidationError
 
 from compile_story import check_grammar
-from design_replay import check_system
+from design_replay import check_system, font_styles
 
 ROOT_FILES = {"STYLE.md", "design-system.json", "element-catalog.json", "style-grammar.json"}
 MANIFEST = "assets/assets-manifest.json"
@@ -128,6 +128,17 @@ def validate_pack(names, read):
             continue
         register(photo)
 
+    faces = manifest.get("font_faces", [])
+    if not isinstance(faces, list):
+        errors.append("font_faces must be an array")
+        faces = []
+    for face in faces:
+        if not isinstance(face, dict) or not all(key in face for key in ("file", "sha256", "license_file", "license_sha256")):
+            errors.append("Font face needs font and license files with hashes")
+            continue
+        register(face)
+        register({"file": face["license_file"], "sha256": face["license_sha256"]})
+
     for file, fingerprint in sorted(declared.items()):
         name = f"assets/{file}"
         if name not in names:
@@ -153,6 +164,11 @@ def validate_pack(names, read):
             errors.append(f"Fixed asset source hash is not registered: {asset['file']}/{object_id}")
         if "source_sha256" in asset and object_id not in derivatives.get(asset["file"], set()):
             errors.append(f"Fixed derivative has no source link: {asset['file']}/{object_id}")
+    if not errors:
+        try:
+            font_styles(reader=lambda name: read("assets/" + name))
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            errors.append(str(error))
     return errors
 
 

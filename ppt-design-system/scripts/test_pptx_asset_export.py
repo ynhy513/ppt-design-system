@@ -78,3 +78,27 @@ def test_empty_title_placeholder_records_layout_and_master_type_evidence(tmp_pat
     values = [result["tokens"][key]["value"] for key in obj["tokens"] if key.startswith("placeholder-type-")]
     assert {"origin": "layout", "font": "Arial", "pt": 37, "italic": True, "align": "center"} in values
     assert any(value["origin"] == "master-text-style" for value in values)
+    resolved = next(result["tokens"][key]["value"] for key in obj["tokens"] if key.startswith("type-") and not key.startswith("type-detail-"))
+    assert resolved["resolved_type"] == {"font": "Arial", "pt": 37, "align": "center"}
+    assert resolved["resolved_type_origins"]["font"] == "layout"
+
+
+def test_text_anchor_records_layout_inheritance_and_direct_override(tmp_path):
+    from pptx.enum.text import MSO_ANCHOR
+    deck = Presentation()
+    layout = deck.slide_layouts[0]
+    layout.placeholders[0].text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
+    slide = deck.slides.add_slide(layout)
+    title = slide.shapes.title
+    title.text = "Inherited title"
+    file = tmp_path / "anchor.pptx"
+    def style():
+        deck.save(file)
+        result = catalog(file)
+        obj = result["objects"][f"p1-o{title.shape_id}"]
+        return next(result["tokens"][k]["value"] for k in obj["tokens"] if k.startswith("type-") and not k.startswith("type-detail-"))
+    value = style()
+    assert value["vertical_align"] == "bottom" and value["vertical_align_origin"] == "layout"
+    title.text_frame.vertical_anchor = MSO_ANCHOR.TOP
+    value = style()
+    assert value["vertical_align"] == "top" and value["vertical_align_origin"] == "shape"
