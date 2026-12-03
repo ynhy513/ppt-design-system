@@ -2,40 +2,7 @@
 const { createHash } = require('node:crypto');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport } = require('./replay_inheritance.cjs');
-
-function readFixedAssetRequirements(input) {
-  const receipt = readOptionalReport(input, 'receipt.json');
-  return (receipt.pages || []).flatMap(page => (page.required_fixed_assets || []).map(asset => ({
-    ...asset, page: page.id,
-  })));
-}
-
-async function checkFixedAssets(page, requirements) {
-  const issues = [];
-  for (const expected of requirements) {
-    const images = page.locator(`main > article[id="${expected.page}"] > img[data-layer="${expected.layer}"]`);
-    const source = await images.evaluateAll(matches => {
-      if (matches.length !== 1) return null;
-      const [image] = matches;
-      const rect = image.getBoundingClientRect();
-      const slide = image.parentElement.getBoundingClientRect();
-      const style = getComputedStyle(image);
-      const intersectsSlide = rect.left < slide.right && rect.right > slide.left &&
-        rect.top < slide.bottom && rect.bottom > slide.top;
-      return image.complete && image.naturalWidth && rect.width && rect.height && intersectsSlide &&
-        style.visibility === 'visible' && Number(style.opacity) > 0 ? image.currentSrc : null;
-    });
-    const label = `${expected.page}/${expected.layer} (${expected.asset}) — ${expected.purpose}`;
-    const bytes = source?.match(/^data:image\/(?:png|jpeg|webp);base64,(.+)$/)?.[1];
-    if (!bytes) {
-      issues.push(`${label}: required fixed asset is missing or invisible`);
-    } else if (createHash('sha256').update(Buffer.from(bytes, 'base64')).digest('hex') !== expected.sha256) {
-      issues.push(`${label}: required fixed asset bytes do not match`);
-    }
-  }
-  return issues;
-}
+const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport, checkFixedAssets, readFixedAssetRequirements } = require('./replay_inheritance.cjs');
 
 async function main() {
   const input = process.argv[2];
@@ -58,7 +25,10 @@ async function main() {
     for (const width of [1200, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(pathToFileURL(resolve(input)).href);
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(async () => {
+        document.querySelectorAll('main > article').forEach(slide => { slide.hidden = false; });
+        await Promise.all([document.fonts.ready, ...[...document.images].map(image => image.decode().catch(() => {}))]);
+      });
       const pages = page.locator('main > article');
       if (await pages.count() === 0) throw new Error('No replay pages found');
       const issues = await pages.evaluateAll(slides => {

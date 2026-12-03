@@ -66,10 +66,14 @@ def axis_max(data):
 def config(layer, system):
     colors = system["tokens"]["colors"]
     style = system["tokens"]["type"][layer["type"]]
+    finish = layer.get("chart_finish", "flat")
+    require(finish in {"flat", "printed"} and (finish == "flat" or
+            layer["kind"] == "chart" and layer.get("chart_type") == "bar"),
+            "Printed finish supports bar charts only")
     if layer["kind"] == "table":
         require(all(colors[layer["ink"]].lower() != colors[layer[key]].lower() for key in ("fill", "header_fill")),
                 "Table text uses the same color as its paper or header; select a readable source palette binding")
-    return {"kind": layer["kind"], "chartType": layer.get("chart_type"),
+    return {"kind": layer["kind"], "chartType": layer.get("chart_type"), "finish": finish,
             "width": layer["box"][2] * 16, "height": layer["box"][3] * 9,
             "font": style["font"], "size": style["size"] * 16, "leading": style["leading"],
             "italic": style.get("italic", False), "tracking": style.get("tracking", 0),
@@ -114,21 +118,52 @@ def chart_frame(data, c):
     return left, top, right, bottom
 
 
+def printed_defs(c):
+    """Deterministic ink wear; only fills are masked, never labels or data geometry."""
+    key = ('pr-' + '-'.join(x.lstrip('#') for x in [*c['palette'], c['fill']])
+           + f'-{int(c["width"]*1000)}-{int(c["height"]*1000)}')
+    marks = []
+    seed = 173
+    for _ in range(160):
+        seed = (1664525 * seed + 1013904223) & 0xffffffff
+        x = seed % 640 / 10
+        seed = (1664525 * seed + 1013904223) & 0xffffffff
+        y = seed % 640 / 10
+        radius = .35 + seed % 9 / 10
+        marks.append(f'<circle cx="{x:g}" cy="{y:g}" r="{radius:g}" fill="#000" opacity=".75"/>')
+    defs = (f'<defs><pattern id="{key}-grain" patternUnits="userSpaceOnUse" width="64" height="64">'
+            '<rect width="64" height="64" fill="#fff"/>' + ''.join(marks) + '</pattern>'
+            f'<mask id="{key}-wear" maskUnits="userSpaceOnUse" x="0" y="0" width="{c["width"]:g}" height="{c["height"]:g}" style="mask-type:luminance">'
+            f'<rect width="100%" height="100%" fill="url(#{key}-grain)"/></mask>'
+            f'<pattern id="{key}-hatch" patternUnits="userSpaceOnUse" width="16" height="16" patternTransform="rotate(35)">'
+            f'<rect width="16" height="16" fill="{c["fill"]}"/><rect width="8" height="16" fill="{c["palette"][0]}"/>'
+            '</pattern></defs>')
+    return key, defs
+
+
 def chart_html(data, c):
     W, H, fs = c["width"], c["height"], c["size"]
     left, top, right, bottom = chart_frame(data, c)
     require(len(c["palette"]) >= len(data["series"]), "Chart needs a color for each series")
     maximum = axis_max(data)
-    parts = []
+    printed = c.get("finish", "flat") == "printed"
+    require(not printed or c["chartType"] == "bar", "Printed finish supports bar charts only")
+    key, defs = printed_defs(c) if printed else (None, '')
+    parts = [defs] if defs else []
+    def mark(x, y, w, h, j, identity=''):
+        fill = f'url(#{key}-hatch)' if printed and j == 0 else c['palette'][j]
+        wear = f' mask="url(#{key}-wear)"' if printed else ''
+        parts.append(f'<rect {identity} x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" fill="{fill}"{wear}/>')
     def text(x, y, value, anchor="start"):
         parts.append(f'<text x="{x:g}" y="{y:g}" text-anchor="{anchor}">{escape(str(value))}</text>')
     def line(x, y, xx, yy, color):
-        parts.append(f'<path d="M{x:g},{y:g} L{xx:g},{yy:g}" fill="none" stroke="{color}" stroke-width="{c["stroke"]:g}"/>')
+        dots = ' stroke-dasharray="1 6" stroke-linecap="round"' if printed else ''
+        parts.append(f'<path d="M{x:g},{y:g} L{xx:g},{yy:g}" fill="none" stroke="{color}" stroke-width="{c["stroke"]:g}"{dots}/>')
     legend = list(enumerate(data["series"]))
     if c["chartType"] == "bar":
         legend.reverse()  # Native horizontal charts display the last series first in their legend.
     for i, (j, s) in enumerate(legend):
-        parts.append(f'<rect x="{i*W/2+fs*.25:g}" y="{fs*.4:g}" width="{fs*.7:g}" height="{fs*.7:g}" fill="{c["palette"][j]}"/>')
+        mark(i*W/2+fs*.25, fs*.4, fs*.7, fs*.7, j)
         text(i * W / 2 + fs * 1.3, fs * 1.1, s["name"])
     text(W-fs, fs*2.1, data["unit"], "end")
     if c["chartType"] == "bar":
@@ -143,7 +178,7 @@ def chart_html(data, c):
                 yy = top+row_h*i+row_h*.15+j*bh
                 bw = (right-left)*(v or 0)/maximum
                 if v is not None:
-                    parts.append(f'<rect x="{left:g}" y="{yy:g}" width="{bw:g}" height="{bh*.85:g}" fill="{c["palette"][j]}"/>')
+                    mark(left, yy, bw, bh*.85, j, f'data-series="{j}" data-category="{i}"')
                 text(left+bw+fs*.25, yy+bh*.68, "—" if v is None else f'{v:g}')
     else:
         require(len(data["categories"]) >= 2, "Line charts need at least two ordered categories")
@@ -166,7 +201,7 @@ def chart_html(data, c):
     accessible = {"headers": [data["unit"] or "Category", *[s["name"] for s in data["series"]]],
                   "rows": [[cat, *["—" if s["values"][i] is None else str(s["values"][i]) for s in data["series"]]]
                            for i, cat in enumerate(data["categories"])]}
-    return (f'<svg viewBox="0 0 {W:g} {H:g}" style="width:100%;height:100%;font-family:{c["font"]};'
+    return (f'<svg data-finish="{c.get("finish", "flat")}" viewBox="0 0 {W:g} {H:g}" style="width:100%;height:100%;font-family:{c["font"]};'
             f'font-size:{fs:g}px;letter-spacing:{c["tracking"]*fs:g}px;fill:{c["ink"]}" role="img" '
             f'aria-label="{escape(", ".join(s["name"] for s in data["series"]) + " " + data["unit"], quote=True)}">'
             + ''.join(parts) + '</svg>' + table_html(accessible, c, True))
@@ -180,6 +215,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.oxml.xmlchemy import OxmlElement
     data = parse_data(value, layer["kind"]); c = config(layer, system)
+    require(c["finish"] == "flat", "Printed chart finish is supported in HTML; native PPTX fidelity is not implemented. Keep the reviewed HTML or explicitly review a flat native adaptation.")
     if layer["kind"] == "chart":
         chart_frame(data, c)
     rgb = lambda value: RGBColor.from_string(value.lstrip('#'))

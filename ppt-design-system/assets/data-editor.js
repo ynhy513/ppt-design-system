@@ -26,7 +26,8 @@ window.DeckData = (() => {
     const step = largest ? 10 ** Math.floor(Math.log10(largest)) : 1;
     return Math.max(1, Math.ceil(largest / step) * step);
   };
-  const fits = (d,c) => c.kind === 'table' || c.palette.length >= d.series.length
+  const fits = (d,c) => c.kind === 'table' || ['flat','printed'].includes(c.finish ?? 'flat')
+    && (c.finish !== 'printed' || c.chartType === 'bar') && c.palette.length >= d.series.length
     && (c.chartType !== 'line' || d.categories.length >= 2)
     && c.width-c.size*3.5 > c.width*.29 && c.height-c.size*2 > c.size*(2.7+d.categories.length)
     && (c.chartType !== 'bar' || (c.height-c.size*4.7)/d.categories.length >= c.size*d.series.length*1.4);
@@ -55,19 +56,37 @@ window.DeckData = (() => {
     let left=W*.29;
     if (right<=left || bottom<=top+fs*d.categories.length) throw new Error('图表区域过小');
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const printed=c.finish==='printed';svg.dataset.finish=c.finish??'flat';
     svg.setAttribute('viewBox',`0 0 ${W} ${H}`); svg.setAttribute('role','img'); svg.setAttribute('aria-label',d.series.map(s=>s.name).join(', ')+' '+d.unit);
     svg.style.cssText=`width:100%;height:100%;font-family:${c.font};font-size:${fs}px;letter-spacing:${c.tracking*fs}px;fill:${c.ink}`;
-    const add=(tag,attrs,text) => {
+    const add=(tag,attrs,text,parent=svg) => {
       const el=document.createElementNS(svg.namespaceURI,tag);
       for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
       if(text!==undefined) el.textContent=text;
-      svg.append(el);
+      parent.append(el);return el;
     };
+    const key='pr-'+[...c.palette,c.fill].map(x=>x.replace(/^#/, '')).join('-')+`-${Math.trunc(W*1000)}-${Math.trunc(H*1000)}`;
+    if(printed){
+      const defs=add('defs',{}),grain=add('pattern',{id:key+'-grain',patternUnits:'userSpaceOnUse',width:64,height:64},undefined,defs);
+      add('rect',{width:64,height:64,fill:'#fff'},undefined,grain);let seed=173;
+      for(let i=0;i<160;i++){
+        seed=(Math.imul(1664525,seed)+1013904223)>>>0;const x=seed%640/10;
+        seed=(Math.imul(1664525,seed)+1013904223)>>>0;const y=seed%640/10;
+        add('circle',{cx:x,cy:y,r:.35+seed%9/10,fill:'#000',opacity:.75},undefined,grain);
+      }
+      const mask=add('mask',{id:key+'-wear',maskUnits:'userSpaceOnUse',x:0,y:0,width:W,height:H,style:'mask-type:luminance'},undefined,defs);
+      add('rect',{width:'100%',height:'100%',fill:`url(#${key}-grain)`},undefined,mask);
+      const hatch=add('pattern',{id:key+'-hatch',patternUnits:'userSpaceOnUse',width:16,height:16,patternTransform:'rotate(35)'},undefined,defs);
+      add('rect',{width:16,height:16,fill:c.fill},undefined,hatch);add('rect',{width:8,height:16,fill:c.palette[0]},undefined,hatch);
+    }
+    const mark=(x,y,width,height,j,identity={})=>add('rect',{...identity,x,y,width,height,
+      fill:printed&&j===0?`url(#${key}-hatch)`:c.palette[j],...(printed?{mask:`url(#${key}-wear)`}:{})});
     const text=(x,y,t,anchor='start')=>add('text',{x,y,'text-anchor':anchor},t);
-    const line=(x,y,xx,yy,color)=>add('path',{d:`M${x},${y} L${xx},${yy}`,fill:'none',stroke:color,'stroke-width':c.stroke});
+    const line=(x,y,xx,yy,color)=>add('path',{d:`M${x},${y} L${xx},${yy}`,fill:'none',stroke:color,'stroke-width':c.stroke,
+      ...(printed?{'stroke-dasharray':'1 6','stroke-linecap':'round'}:{})});
     const maximum=max(d);
     const legend=d.series.map((s,j)=>({s,j}));if(c.chartType==='bar')legend.reverse();
-    legend.forEach(({s,j},i)=>{add('rect',{x:i*W/2+fs*.25,y:fs*.4,width:fs*.7,height:fs*.7,fill:c.palette[j]});text(i*W/2+fs*1.3,fs*1.1,s.name);});
+    legend.forEach(({s,j},i)=>{mark(i*W/2+fs*.25,fs*.4,fs*.7,fs*.7,j);text(i*W/2+fs*1.3,fs*1.1,s.name);});
     text(W-fs,fs*2.1,d.unit,'end');
     if(c.chartType==='bar') {
       for(let t=0;t<5;t++) { const x=left+(right-left)*t/4;line(x,top,x,bottom,c.edge);text(x,H-fs*.35,maximum*t/4,'middle'); }
@@ -76,7 +95,7 @@ window.DeckData = (() => {
         text(left-fs*.6,top+rh*(i+.5)+fs*.35,cat,'end');
         d.series.forEach((s,j)=>{
           const v=s.values[i],bh=rh*.65/d.series.length,y=top+rh*i+rh*.15+j*bh,bw=(right-left)*(v||0)/maximum;
-          if(v!==null) add('rect',{x:left,y,width:bw,height:bh*.85,fill:c.palette[j]});
+          if(v!==null) mark(left,y,bw,bh*.85,j,{'data-series':j,'data-category':i});
           text(left+bw+fs*.25,y+bh*.68,v===null?'—':v);
         });
       });

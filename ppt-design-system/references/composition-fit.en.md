@@ -85,6 +85,11 @@ Top-level `chart`/`table` layers use an ordinary string slot containing compact 
 }
 ```
 
+
+Optional `"chart_finish": "printed"` on a horizontal bar layer adds first-series diagonal hatching, deterministic ink-dropout masks and dotted gridlines. Subsequent series keep their palette fill with the same wear; legends match. The default `flat` path retains its existing rendering. Both Python HTML and offline redraw keep the exact quantitative rectangles, labels, zero and missing states. Use it only where those features fit the source; this bounded preset does not reproduce arbitrary hand lettering or print textures.
+
+Printed finish is verified for HTML. Native PPTX export rejects it with an explicit support gap, rather than silently dropping the style; browser PDF output needs its own requested-export check. For batch HTML use `--html-only`. A flat native adaptation must be deliberately reviewed as a different output. Inheritance review flags a changed `chart_finish` just as it flags changed series colors.
+
 A chart slot contains `{"categories":["Trial","Routine"],"series":[{"name":"Weekly adoption","values":[24,68]}],"unit":"%"}`. Supply 1–6 unique categories (at least two for lines), 1–2 named series and finite nonnegative numbers. Percentages use 0–100. `null` means missing; lines break at missing points. Axes start at zero. Category order, units, source, sample and limits remain the author's responsibility. Distinguish illustrative figures from observed data.
 
 A `table` layer uses the same common style fields, replaces `chart_type`/`palette` with `header_fill`, and accepts `{"headers":["Measure","Value"],"rows":[["Adoption","68%"]]}`. Support is 2–4 unique columns and 1–6 complete rows of text. Use an explicit missing marker. Labels are literal text; formula-like labels starting with `=` are rejected.

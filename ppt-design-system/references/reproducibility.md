@@ -26,6 +26,8 @@
 
 ## 实际字体与文字锚点
 
+现有继承复验也会输出已评审的画布比例、图层框和文字 `font_size_cqw`。共享浏览器/编辑器/PDF检查将它们与实际结果比较，避免响应式CSS的最小字号无声覆盖冻结字阶。只保护已评审图层；仍需视觉复核。
+
 PPTX 素材清单的字体 token 保留直接属性 `font`/`pt`/`align`，并补上可读取的布局／母版候选 `resolved_type` 及 `resolved_type_origins`。这些是原生属性证据，不代表字体已安装或混合 run 已完整复现。`vertical_align` 按对象 → 布局 → 母版占位符 → DrawingML 默认值记录继承及来源；不支持的锚点保留 null，并记录 `unsupported_anchor`。内边距仍是独立测量。把对象绑定为统一样式组件前，须在源稿实际渲染中复核段距、项目符号、混合 run 和默认值冲突。
 
 文字图层可选 `vertical_align: top|middle|bottom`，HTML 与原生 PPTX 使用相同锚点。未填写时保留旧版 `middle` 默认值；提取时应显式带入源稿观察／解析结果。继承检查会拒绝锚点改变。几何应来自原生文字框及内边距，不能将可见字面范围当作文字框。
@@ -80,3 +82,26 @@ node "$skill/scripts/audit_replay.cjs" /path/to/new-run/replay.html
 ```
 
 打包、编译和重放会检查该图层是否绑定指定原件。重放收据逐页记录应出现的图层、用途、证据 ID 与素材指纹。将 `receipt.json` 与 HTML 放在同一目录后运行浏览器检查，它会核对成稿图层、可见区域和实际嵌入的图片字节。报告的 `requiredFixedAssetChecks` 为每个宽度核对的数量；单独核对旧 HTML 的数量为零。另按源页与成稿对照审阅遮挡、素材角色和视觉层级。
+
+## 实际交付与必要视觉家族
+
+在现有继承复验输入中登记当前参考/任务需要保留的关键视觉家族。在 `reviews`/`extensions` 旁增加 `visual_requirements`；每项包含 `source_system` 中的源证据ID、原因、`reuse`/`extend` 决定与实际页型/图层调用：
+
+```json
+"visual_requirements": {
+  "characters": {
+    "evidence": ["source-character-family"],
+    "reason": "已选方向需要在开场保留这套几何角色家族",
+    "decision": "extend",
+    "uses": [{"pattern": "opening", "layer": "characters"}]
+  }
+}
+```
+
+每个调用绑定到 `image` 或 `motif` 图层。对于已登记的必要项，`pending`/`exclude`、空调用列表、通用文字/方框替代，以及只绑定本次文稿没有使用的版式，都会被拒绝。不把所有可选装饰都登记为必要项。延展应保留观察过的轮廓/表情/比例规则，功能图标不自动等于同一角色家族。
+
+结果会把 `required_visuals` 交给现有浏览器/编辑器/PDF共享检查，核对绑定图层是否存在、非零且可见。原图还应使用 `required_fixed_assets` 保护字节指纹。这些检查落实声明过的绑定与存在性，不判断艺术图的审美或语义身份；仍需实际源稿/成稿对照，未支持的延展或提取不能称为完成。
+
+PDF矢量组的固定PNG衍生件，需在证据中保留已审阅的 `catalog_refs`，在清单中保留衍生件来源链接与指纹。PDF固定素材必须有这条衍生链，不使用PPTX原生媒体的 `source_sha256` 字段。核对PDF指纹/页数和已批准衍生件，不等于自动重新提取或验证了路径选取。PPTX固定原件仍沿用原生对象/媒体检查。Make也将必要图片绑定写入报告，供浏览器核对实际图片字节及图层存在性。
+
+最终批量HTML使用 `make_deck.py ... --verify-html`。静态重放通过共享浏览器审计后，Make报告才可标为 `layout_checked`；否则为 `draft` 或 `rejected`。失败稿保留以便修复。文字、媒体、离线编辑及所需原生导出仍需按实际任务复验；该状态不等于完整源稿保真通过。

@@ -31,6 +31,8 @@ Both stages write `asset-inventory.md`, `component-coverage.md` and `component-c
 
 Scanning also writes `image-decisions.md` and `image-decisions.json`; `assess` copies decisions from the same source. Every page is covered, with object-level captions, recommendations, reasons and uncertainties. PDF drafts use pairable “IMAGE AT TOP / IMAGE BELOW” or Chinese top/bottom captions and process clues. PPTX native charts and tables can suggest redrawing. Unpaired captions, screenshots and semantically unclear photos or illustrations remain for visual review.
 
+PDF pages with vector drawing objects also receive a page-level review notice, even when no image streams were exported. This is not automatic artwork segmentation: inspect previews to distinguish backgrounds, outlined text, exhibits and sticker/path groups, then record selected groups and unresolved assets separately.
+
 `--image-context` describes **subjects the new manuscript needs**, without preselecting actions. Associate a target with an original PDF region using a 1-based physical page and top-left percentage box `[x, y, width, height]`. Add `purpose` if useful. Set `identity_required: true` when a specific artwork must be shown. Overlapping targets without a unique association still require review.
 
 ```json
@@ -64,7 +66,7 @@ The source pack contains `STYLE.md`, `design-system.json`, `element-catalog.json
 
 - Put originals under `assets/` and retain their exported SHA-256. Renaming a file requires updating its manifest path. A manifest without the file requires re-export from source.
 - Put converted, cropped or composited render derivatives under `assets/` too. Register `file`, derivative `sha256`, source object ID array `sources` and `treatment` in `derivatives`. Page-only sources can use `evidence` IDs from the system. When a PPTX derivative cites an independently exportable picture, include that original in the manifest and package.
-- When `fixed_assets` uses a derivative, its `file`/`sha256` identify that render, and `source_sha256` identifies the evidence object's original image. The renderer checks both. Direct use of an original needs only the existing fields.
+- For a fixed PPTX image, `file`/`sha256` identify the render. If it is a derivative, also supply `source_sha256` for the original embedded media. For a fixed PDF derivative, use the [reviewed catalog-and-manifest link](reproducibility.en.md#rendered-delivery-and-required-visual-families) and omit `source_sha256`. Check the isolated artwork against the original page and record its region and treatment. The PDF check verifies the file, page count, recorded linkage and approved derivative bytes. The artwork comparison belongs to the source review.
 - New content assets such as product photos belong with production, referenced through manuscript media slots.
 - For low-resolution screenshots, follow [bilingual photo search and permission review](photo-sourcing.en.md). Approved redistributable external photos go in manifest `stock_photos` and use `pack:filename` in Make image fields. Project-only images use `--assets` under their actual delivery conditions; the pack retains slots and source links.
 
@@ -73,7 +75,7 @@ python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 ```
 
-The command checks structure, syntax, fingerprints of originals/derivatives and source links. A valid ZIP has `design-pack/` as its only root. Missing files, untraceable sources or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX.
+The command checks structure, syntax, asset fingerprints and declared source links. A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
 
 ## Produce and edit a complete deck
 
@@ -81,12 +83,14 @@ For delivery from the editing page, use the [local editor](#direct-export-from-t
 
 ```bash
 python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --out ./first-draft
+  --assets ./content-assets --verify-html --out ./first-draft
 python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --edits ./edits.json --out ./edited-draft
+  --assets ./content-assets --edits ./edits.json --verify-html --out ./edited-draft
 ```
 
 Input can be a validated directory or ZIP. The manuscript uses Reuse's semantic structure. Fixed assets come from the pack; replaceable assets come from `--assets`, or registered packed photos via `pack:filename`. `--source` rechecks the source and fixed assets. Initial matching gaps go into `compile-report.json`; complete them explicitly before rerunning.
+
+`--verify-html` uses Node/Playwright/Chromium and accepts `--node /path/to/node`. It retains `replay-audit.json` and marks `make-report.json` as `layout_checked` or `rejected`; omitting the flag produces an unverified `draft`. A rejection exits with code 2 while keeping the diagnostic output directory. Layout checking does not replace editor interaction, visual review or native export inspection.
 
 If the request began with only a style name/description, pass `--style-request original-request.txt --style-selection style-selection.json` to Make and `serve_deck.py`. This [reference preflight](style-preflight.en.md) checks research/selection evidence before production and writes `style-selection-report.json`. Delegated choice and generated backgrounds do not waive research. Concrete supplied references and explicitly approved reuse keep the existing commands.
 

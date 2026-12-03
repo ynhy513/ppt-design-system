@@ -12,6 +12,10 @@ An eight-page handover deck in a Death Stranding-inspired direction, built from 
 
 This is a skill for coding agents with local file and shell access. The agent reviews references and design choices; the included scripts scan, compile, render, and export supported objects.
 
+[HTML layout rules](ppt-design-system/references/html-layout.en.md) ship with the Skill: fixed slide proportions, responsive editor/gallery layout, media sizing and offline edit/save checks. No separate Modern Web Guidance installation is required; the documented rendering/export dependencies still apply.
+
+Final batch drafts can run `--verify-html`: Make records `draft`, `layout_checked` or `rejected` and retains failed browser reports. Reviewed type/geometry and required visual-family bindings are checked through the existing inheritance workflow; a technical pass still needs visual and requested native-format review.
+
 ## How it works
 
 **Have a reference?** Extract a pack, match your manuscript in Reuse, then produce and edit the deck in Make. Keep the source pack separate from production extensions. Missing layouts appear in the match report.
@@ -51,6 +55,10 @@ The [worked story](docs/examples/death-stranding.en.md) explains reference resea
 Markdown is interpreted by the agent, not passed through a generic Markdown parser. Third-party brand analyses retain their non-official status. [Markdown input](ppt-design-system/references/markdown-design.en.md)
 
 Image roles determine whether to reuse, search, extend or redraw. For photo needs, the agent can search with Chinese and English keywords, check original dimensions and cropping, and retain source/license conditions. Only distributable assets travel with a reusable pack. [Image roles](ppt-design-system/references/image-roles.en.md) · [Photo sourcing](ppt-design-system/references/photo-sourcing.en.md)
+
+Multi-page production separates shared style anchors from the selected sample’s frame. Review repeated crops and layouts by their role, retain useful repetition, and add images only for named gaps. [Storyboard review](ppt-design-system/references/visual-storyboard.en.md#4-keep-a-selected-sample-from-becoming-a-universal-master) · [Apple, NASA and Oatly cases](ppt-design-system/references/visual-rhythm-cases.en.md)
+
+Identity-bearing surface texture is reviewed alongside palette and type. An optional printed bar finish retains vector hatching and ink wear through offline HTML edits; native PPTX export reports its unsupported finish instead of silently flattening it. [Surface review](ppt-design-system/references/style-guide.en.md#surface-language-and-implementation) · [Format limits](ppt-design-system/references/composition-fit.en.md#native-data-layers)
 
 ## Run locally
 

@@ -26,6 +26,8 @@ For handoff to another designer, model or renderer, derive `STYLE.md` and `desig
 
 ## Effective fonts and text anchors
 
+The existing inheritance review also emits reviewed canvas ratio, layer boxes and text `font_size_cqw`. Shared browser/editor/PDF checks compare those values with actual output, so a responsive CSS minimum cannot silently override the frozen scale. Only reviewed layers are protected; visual review remains necessary.
+
 PPTX catalog type tokens retain direct `font`/`pt`/`align`, plus `resolved_type` and `resolved_type_origins` for available layout/master candidates. These are native-property evidence, not installed-font or full mixed-run rendering guarantees. `vertical_align` records shape → layout → master-placeholder → DrawingML-default inheritance with its origin; unsupported anchors stay null and are listed in `unsupported_anchor`. Insets remain separate measurements. Review paragraph spacing, bullets, mixed runs and conflicting defaults on the actual source render before binding a uniform text component.
 
 Text layers optionally set `vertical_align` to `top`, `middle` or `bottom`, consistently in HTML and native PPTX. Omitted fields preserve the legacy `middle`; source extraction must explicitly carry its observed/resolved anchor. Inheritance review rejects a change to that anchor. Use native text-frame coordinates and insets, not the visible ink box, to derive geometry.
@@ -80,3 +82,26 @@ Declare `required_fixed_assets` when a layout must retain original PPTX foregrou
 ```
 
 Packaging, compilation and replay check the binding to the required original. Receipts record required layers, purposes, evidence IDs and asset hashes per page. Keep `receipt.json` beside HTML for browser checking of rendered layers, visible areas and actual embedded bytes. `requiredFixedAssetChecks` records counts per width; checking old HTML alone yields zero. Separately compare source/output for occlusion, role and hierarchy.
+
+## Rendered delivery and required visual families
+
+Use the existing inheritance-review input to declare a defining visual family required by the selected reference/task. Add `visual_requirements` beside `reviews`/`extensions`; each entry needs source evidence IDs from `source_system`, a reason, a `reuse`/`extend` decision, and actual pattern/layer uses:
+
+```json
+"visual_requirements": {
+  "characters": {
+    "evidence": ["source-character-family"],
+    "reason": "The approved direction uses this geometric character family on the opening",
+    "decision": "extend",
+    "uses": [{"pattern": "opening", "layer": "characters"}]
+  }
+}
+```
+
+Bind each use to an `image` or `motif` layer. `pending`/`exclude`, an empty use list, a generic text/box substitute, and uses confined to layouts absent from the actual deck are rejected for a declared requirement. Do not register every optional decoration as required. An extension should preserve observed silhouette/face/proportion rules; a functional icon is not automatically an equivalent character family.
+
+The result carries `required_visuals` into the existing browser/editor/PDF helper, which checks the mapped layer is present, nonzero and visible. For an original image use `required_fixed_assets` too to protect its bytes. These checks enforce the declared binding/presence, not the artwork's aesthetic or semantic identity; compare actual source/output and keep unsupported extension or extraction claims unresolved.
+
+For a PDF vector group's fixed PNG derivative, keep its reviewed `catalog_refs` in the evidence and the derivative's source links/fingerprint in the manifest. PDF fixed assets require that derivative chain; they do not use PPTX's native-media `source_sha256` field. Checking the PDF fingerprint/page count and approved derivative does not independently re-extract or validate the path selection. PPTX fixed originals keep their existing native-object/media checks. Make carries required-image bindings into its report for browser byte checks as well as layer presence.
+
+For final batch HTML use `make_deck.py ... --verify-html`. The static replay must pass the shared browser audit before its Make report can say `layout_checked`; otherwise it remains `draft` or `rejected`. Rejected files are retained for correction. Text, media, offline editing and requested native exports still need the actual task-specific checks; this status is not full source-fidelity acceptance.

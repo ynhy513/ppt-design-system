@@ -15,6 +15,8 @@ Before searching, retaining an image slot or extending a layout, compare the ref
 
 One page can contain several roles. A new left-photo/right-copy case page may still need a real project photo. The same card can use a color field for grouping or a cropped approved photo to continue the cover's chapter atmosphere; its role depends on the manuscript.
 
+Before treating decoration as optional, check whether a distinctive character, sticker or motif family carries the reference's identity. Such a family can need retention on appropriate page roles even when the subject changes; it need not appear on every data page. Use [asset selection](element-compilation.en.md#select-reusable-assets) to isolate originals or record an explicit extension/gap. Fewer images is not acceptance evidence for a missing defining motif.
+
 For affected pages/slots, keep a row in `STYLE.md` or production records: **page / reference page or layer / role / decision / acceptance evidence**. Retain source, identity, crop comparisons or data checks. For conflicting/uncertain references, record reasons and preserve a replaceable composition.
 
 Use Extract's [per-page image decisions](workflow.en.md#automatic-asset-inventory-and-component-coverage) as a draft, then record final choices and unresolved items. Extracted streams, object types and matched captions are scanning evidence; identity, rights, crop and visual completeness still require role-based review.
@@ -24,3 +26,5 @@ Use Extract's [per-page image decisions](workflow.en.md#automatic-asset-inventor
 - **Full-bleed fog-forest cover:** photographic depth and dark regions carry the opening. Without a high-resolution original, inspect usable real photos and expand crop-compatible candidates with bilingual queries.
 - **4:3 chapter image card:** continue the photographic atmosphere. Reuse a qualified original if its subject survives the actual crop. A label-only card can extend an existing card surface.
 - **Data trend page:** the chart carries monthly readings. Draw from new data, retaining the report's white plot area, insight sidebar and green emphasis.
+
+For multi-page production, decide gaps across the [whole storyboard](visual-storyboard.en.md#4-keep-a-selected-sample-from-becoming-a-universal-master) before extending the asset pool. More images are not a goal: suitable reuse, an image-free evidence page and a specific new asset can all belong in one deck.

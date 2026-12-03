@@ -9,6 +9,67 @@ const {checkRenderedFonts} = require('./replay_inheritance.cjs');
 const {chromium} = require(process.env.REPLAY_PLAYWRIGHT_PACKAGE || 'playwright');
 const run = promisify(execFile);
 
+test('every text run is checked for overflow, collisions, visibility, type and line count', async () => {
+  const {checkRenderedText,checkRenderedInheritance}=require('./replay_inheritance.cjs');
+  const browser=await chromium.launch({executablePath:process.env.REPLAY_CHROMIUM});
+  try {
+    const page=await browser.newPage({viewport:{width:1200,height:900}});
+    const base='<style>body{margin:0}article{position:relative;width:1200px;height:675px;container-type:inline-size}.text{position:absolute;left:10%;top:10%;width:80%;height:20%;font:4cqw/1.2 sans-serif}</style><main><article id="p" data-pattern="cover">';
+    await page.setContent(base+'<div class="text" data-layer="title"><span>Short</span><span style="position:absolute;top:170px">Outside its slot</span></div></article></main>');
+    assert((await checkRenderedText(page.locator('article'))).some(x=>x.includes('exceeds its slot')));
+    await page.setContent(base+'<div class="text" data-layer="title"><span>Short</span><span style="position:absolute;top:160px">Hidden collision</span></div><div class="text" data-layer="body" style="top:227.5px"><span>Another text</span></div></article></main>');
+    assert((await checkRenderedText(page.locator('article'),{collisions:true})).some(x=>x.includes('collides with')));
+    await page.setContent(base+'<div class="text" data-layer="title"><span>Correct </span><span style="font-size:6cqw">Wrong</span></div></article></main>');
+    assert((await checkRenderedInheritance(page.locator('article'),{cover:{layers:{title:{font_size_cqw:4}}}})).some(x=>x.includes('expected 4cqw')));
+    await page.setContent(base+'<div class="text" data-layer="title"><span>First</span><br><span>Second</span></div></article></main>');
+    assert((await checkRenderedInheritance(page.locator('article'),{cover:{layers:{title:{lines:1}}}})).some(x=>x.includes('got 2')));
+    assert.deepEqual(await checkRenderedText(page.locator('article')),[]);
+    for (const css of ['display:none','visibility:hidden','opacity:0']) {
+      await page.locator('.text').evaluate((e,css)=>e.style.cssText=css,css);
+      assert((await checkRenderedText(page.locator('article'))).some(x=>x.includes('text is hidden')),css);
+    }
+  } finally {await browser.close()}
+});
+
+test('unmapped custom text fails instead of producing an empty audit pass', async () => {
+  const {checkRenderedText}=require('./replay_inheritance.cjs');
+  const browser=await chromium.launch({executablePath:process.env.REPLAY_CHROMIUM});
+  try {
+    const page=await browser.newPage();
+    await page.setContent('<main><article id="p"><div class="custom-title">Unmapped title</div></article></main>');
+    assert((await checkRenderedText(page.locator('article'))).some(x=>x.includes('lacks a .text layer mapping')));
+    await page.locator('.custom-title').evaluate(e=>{e.classList.add('text');e.dataset.layer='title'});
+    assert.deepEqual(await checkRenderedText(page.locator('article')),[]);
+    await page.setContent('<main><article id="p"><div class="data-layer" data-layer="x"><h1>Unsupported custom prose</h1></div></article></main>');
+    assert((await checkRenderedText(page.locator('article'))).some(x=>x.includes('lacks a .text layer mapping')));
+    await page.setContent('<main><article id="p"><div class="data-layer" data-layer="x" style="width:400px;height:150px"><svg width="400" height="150"><text x="10" y="40">Supported data label</text></svg></div></article></main>');
+    assert.deepEqual(await checkRenderedText(page.locator('article')),[]);
+  } finally {await browser.close()}
+});
+
+test('rendered inheritance catches phone type clamps and a hidden required visual', async () => {
+  const {checkRenderedInheritance}=require('./replay_inheritance.cjs');
+  const browser=await chromium.launch({executablePath:process.env.REPLAY_CHROMIUM});
+  try {
+    const page=await browser.newPage();
+    await page.setContent('<style>body{margin:0}article{position:relative;container-type:inline-size;width:100%;aspect-ratio:16/9}.text{position:absolute;left:10%;top:12%;width:80%;height:14%;font:4cqw/1.2 sans-serif}#mark{position:absolute;left:80%;top:60%;width:10%;height:20%;background:red}</style><main><article id="p" data-pattern="cover"><div class="text" data-layer="title">Short title</div><div id="mark" data-layer="mark"></div></article></main>');
+    const report={cover:{canvas_ratio:16/9,layers:{title:{font_size_cqw:4,box:[10,12,80,14]}},required_visuals:[{id:'identity',layer:'mark'}]}};
+    for(const width of[1200,390]){await page.setViewportSize({width,height:900});assert.deepEqual(await checkRenderedInheritance(page.locator('article'),report),[])}
+    await page.locator('article').evaluate(e=>delete e.dataset.pattern);
+    assert((await checkRenderedInheritance(page.locator('article'),report)).some(x=>x.includes('missing or unknown reviewed data-pattern')));
+    await page.locator('article').evaluate(e=>e.dataset.pattern='cover');
+    await page.locator('.text').evaluate(e=>e.style.transform='rotate(8deg)');report.cover.layers.title.rotation=8;
+    assert.deepEqual(await checkRenderedInheritance(page.locator('article'),report),[]);
+    await page.locator('.text').evaluate(e=>e.style.transform='scale(1.5)');
+    assert((await checkRenderedInheritance(page.locator('article'),report)).some(x=>x.includes('rendered transform differs')));
+    await page.locator('.text').evaluate(e=>e.style.transform='none');report.cover.layers.title.rotation=0;
+    await page.addStyleTag({content:'.text{font-size:clamp(28px,4cqw,48px)}'});
+    assert((await checkRenderedInheritance(page.locator('article'),report)).some(x=>x.includes('expected 4cqw')));
+    await page.locator('#mark').evaluate(e=>e.style.opacity=0);
+    assert((await checkRenderedInheritance(page.locator('article'),report)).some(x=>x.includes('required visual identity')));
+  } finally {await browser.close()}
+});
+
 test('offline data editor uses the same grouped-label capacity as native/HTML writing', async () => {
   const window = {};
   require('node:vm').runInNewContext(await readFile(join(__dirname, '../assets/data-editor.js'), 'utf8'), {window});

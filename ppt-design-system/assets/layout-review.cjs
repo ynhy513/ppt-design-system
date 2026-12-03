@@ -3,6 +3,21 @@ function reviewRenderedInheritance(slides, inheritance) {
     const issues = [];
     for (const slide of slides) {
       const review = inheritance[slide.dataset.pattern];
+      if (Object.keys(inheritance).length && !review) {
+        issues.push(`${slide.id}: missing or unknown reviewed data-pattern ${slide.dataset.pattern || '<missing>'}`);
+        continue;
+      }
+      const canvas = slide.getBoundingClientRect();
+      if (review?.canvas_ratio !== undefined && (!Number.isFinite(review.canvas_ratio) || review.canvas_ratio <= 0 ||
+          !canvas.width || !canvas.height || Math.abs(canvas.width / canvas.height - review.canvas_ratio) > .005))
+        issues.push(`${slide.id}: canvas ratio differs from reviewed ${review.canvas_ratio}`);
+      for (const required of review?.required_visuals || []) {
+        const layer = [...slide.children].find(e => e.dataset.layer === required.layer);
+        const box = layer?.getBoundingClientRect(), style = layer && getComputedStyle(layer);
+        if (!layer || !box.width || !box.height || style.visibility === 'hidden' || Number(style.opacity) === 0 ||
+            box.right <= canvas.left || box.left >= canvas.right || box.bottom <= canvas.top || box.top >= canvas.bottom)
+          issues.push(`${slide.id}/${required.layer}: required visual ${required.id} is missing or invisible`);
+      }
       if (review?.background) {
         const channels = review.background.slice(1).match(/../g).map(value => parseInt(value, 16));
         const expected = `rgb(${channels.join(', ')})`;
@@ -15,20 +30,46 @@ function reviewRenderedInheritance(slides, inheritance) {
         bindings[key] = {...bindings[key], max_lines};
       }
       for (const [name, binding] of Object.entries(bindings)) {
-        if (!('lines' in binding) && !('max_lines' in binding)) continue;
         const target = binding.target || name;
-        const layer = slide.querySelector(`:scope > .text[data-layer="${target}"]`);
+        const layer = [...slide.children].find(e => e.dataset.layer === target);
         if (!layer) {
-          issues.push(`${slide.id}/${target}: reviewed text layer is missing`);
+          issues.push(`${slide.id}/${target}: reviewed layer is missing`);
           continue;
         }
+        if ('box' in binding) {
+          const transform = getComputedStyle(layer).transform;
+          const matrix = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+          const radians = (binding.rotation || 0) * Math.PI / 180;
+          if ('rotation' in binding && (!matrix.is2D || Math.max(Math.abs(matrix.a-Math.cos(radians)),Math.abs(matrix.b-Math.sin(radians)),
+              Math.abs(matrix.c+Math.sin(radians)),Math.abs(matrix.d-Math.cos(radians)),Math.abs(matrix.e),Math.abs(matrix.f))>.001))
+            issues.push(`${slide.id}/${target}: rendered transform differs from reviewed rotation`);
+          const previous = layer.style.getPropertyValue('transform'), priority = layer.style.getPropertyPriority('transform');
+          let rect;
+          try { layer.style.setProperty('transform','none','important'); rect=layer.getBoundingClientRect(); }
+          finally { if(previous)layer.style.setProperty('transform',previous,priority);else layer.style.removeProperty('transform'); }
+          const expected = binding.box;
+          const actual = [(rect.left-canvas.left)/canvas.width*100,(rect.top-canvas.top)/canvas.height*100,
+            rect.width/canvas.width*100,rect.height/canvas.height*100];
+          if (!Array.isArray(expected) || expected.length !== 4 || expected.some((v,i)=>!Number.isFinite(v)||!Number.isFinite(actual[i])||Math.abs(v-actual[i])>.15))
+            issues.push(`${slide.id}/${target}: rendered box differs from reviewed geometry`);
+        }
+        if ('font_size_cqw' in binding) {
+          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+          const sizes = new Set();
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            if (node.data.trim()) sizes.add(parseFloat(getComputedStyle(node.parentElement).fontSize)/canvas.width*100);
+          for (const actual of sizes)
+            if (!Number.isFinite(actual) || !Number.isFinite(binding.font_size_cqw) || binding.font_size_cqw <= 0 || Math.abs(actual-binding.font_size_cqw)>.05)
+              issues.push(`${slide.id}/${target}: expected ${binding.font_size_cqw}cqw, rendered ${actual.toFixed(3)}cqw`);
+        }
+        if (!('lines' in binding) && !('max_lines' in binding)) continue;
         const transform = layer.style.transform;
         let count;
         try {
           layer.style.transform = 'none';
-          const span = layer.querySelector('span');
+          const span = layer.querySelector('span') || layer;
           const range = document.createRange();
-          range.selectNodeContents(span);
+          range.selectNodeContents(layer);
           const centers = [...range.getClientRects()].filter(rect => rect.width > 0)
             .map(rect => rect.top + rect.height / 2).sort((a, b) => a - b);
           const tolerance = parseFloat(getComputedStyle(span).lineHeight) / 2;
@@ -84,16 +125,37 @@ function reviewRenderedText(slides, collisions = true) {
     const context = document.createElement('canvas').getContext('2d');
     for (const slide of slides) {
       const glyphs = [];
+      const unmarked = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+      for (let node = unmarked.nextNode(); node; node = unmarked.nextNode()) {
+        if (!node.data.trim() || node.parentElement.closest('.text,.data-alternative,script,style') ||
+            (node.parentElement.closest('.data-layer') && node.parentElement.closest('svg text,.data-table td,.data-table th'))) continue;
+        const style = getComputedStyle(node.parentElement), range = document.createRange();
+        range.selectNode(node);
+        if (style.visibility !== 'hidden' && Number(style.opacity) !== 0 &&
+            [...range.getClientRects()].some(r=>r.width>0 && r.height>0)) {
+          issues.push(`${slide.id}: visible text lacks a .text layer mapping; map custom HTML before delivery`);
+          break;
+        }
+      }
       for (const text of slide.querySelectorAll('.text')) {
-        const span = text.querySelector('span');
-        if (!span) continue;
-        const style = getComputedStyle(span);
-        context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        if (!text.dataset.layer) {
+          issues.push(`${slide.id}: text layer is missing data-layer; map custom HTML before delivery`);
+          continue;
+        }
         const range = document.createRange();
         // pre-wrap can place a trailing space beyond the line box. Measure ink-bearing text.
-        const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+        const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
         const lines = [];
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.data.trim()) continue;
+          const style = getComputedStyle(node.parentElement);
+          context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          range.selectNodeContents(node);
+          let hidden = ![...range.getClientRects()].some(r=>r.width>0 && r.height>0) ||
+            style.visibility === 'hidden' || style.visibility === 'collapse';
+          for (let parent = node.parentElement; parent && slide.contains(parent); parent = parent.parentElement)
+            if (Number(getComputedStyle(parent).opacity) === 0) hidden = true;
+          if (hidden) issues.push(`${slide.id}/${text.dataset.layer}: text is hidden; preserve confirmed slide content`);
           for (const match of node.data.matchAll(/\S+/gu)) {
             range.setStart(node, match.index);
             range.setEnd(node, match.index + match[0].length);

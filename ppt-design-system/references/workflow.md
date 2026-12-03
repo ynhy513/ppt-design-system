@@ -19,6 +19,8 @@ python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-c
 
 ## 自动生成素材清单和覆盖表
 
+PDF 页有矢量绘制对象时，即使未导出图片流，逐页判断也会保留页级待核对提示。这不是自动插画分割：需看预览区分底色、文字轮廓、展品与贴纸/路径组，单独登记选中组和未解决素材。
+
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
@@ -64,7 +66,7 @@ python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-c
 
 - 原件放进 `assets/`，保留导出清单中的原始 SHA-256。文件名可改，清单路径也要同步。仅有清单记录时，需要回源重新导出。
 - 转格式、裁切或合成的渲染件同样放进 `assets/`。在清单的 `derivatives` 中登记 `file`、衍生件 `sha256`、源对象 ID 数组 `sources` 和 `treatment`。如果源材料只能按页定位，可用 `evidence` 数组指向设计系统的证据 ID。PPTX 衍生件引用到可独立导出的图片对象时，清单要登记其原件并一并随包。
-- 固定素材使用衍生图时，`fixed_assets` 的 `file` 和 `sha256` 对应渲染件，并填 `source_sha256` 指向证据对象原图。渲染器分别核对原件与渲染件。固定素材直接使用原图时保留现有字段即可。
+- PPTX 固定图片用 `file` 和 `sha256` 标识渲染件。若使用衍生图，还要填 `source_sha256` 指向原始嵌入图片。PDF 固定衍生图按[已审阅的目录与清单关联](reproducibility.md#实际交付与必要视觉家族)登记，省略 `source_sha256`。从原页核对隔离后的素材，并记录位置和处理方法。程序核对 PDF 文件、页数、记录的关联和批准的衍生件字节。原图与衍生图的视觉比对由源稿审阅完成。
 - 复用新稿的产品图等内容素材随生产目录交付，通过文稿媒体槽引用。
 - 截图素材不够清晰时，按[中英文搜图与授权核对](photo-sourcing.md)寻找高清原件。经核对可随设计包分发的外部照片登记在清单的 `stock_photos`，并在 Make 的图片字段用 `pack:文件名` 调用。仅当前项目可用的照片按实际交付媒介使用，通过 `--assets` 读取，设计包只留槽位与作品链接。
 
@@ -73,7 +75,7 @@ python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 ```
 
-命令检查目录、语法、原件和衍生件的文件指纹及来源链接。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、来源无法对应或混入生产文件时返回具体错误。用原 PPTX 校验时另在重放命令传入 `--source`。
+命令检查目录、语法、素材指纹及登记的来源链接。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
 
 ## 制作并编辑整套演示
 
@@ -81,12 +83,14 @@ python ppt-design-system/scripts/package_design.py ./design-pack.zip
 
 ```bash
 python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --out ./first-draft
+  --assets ./content-assets --verify-html --out ./first-draft
 python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --edits ./edits.json --out ./edited-draft
+  --assets ./content-assets --edits ./edits.json --verify-html --out ./edited-draft
 ```
 
 可输入已校验的设计包目录或 ZIP。文稿沿用 Reuse 的语义结构。固定素材从包内读取，可换素材从 `--assets` 读取，已登记的随包照片可用 `pack:文件名` 填入可换图片槽。传入 `--source` 可再次核对原稿和固定素材。首次匹配缺口写入 `compile-report.json`，确认补足后重新执行。
+
+`--verify-html` 使用 Node/Playwright/Chromium，可指定 `--node /path/to/node`。它保留 `replay-audit.json`，将 `make-report.json` 标为 `layout_checked` 或 `rejected`；省略此参数时生成未验证的 `draft`。拒绝时退出码为2，诊断输出目录仍保留。布局检查不能代替编辑器交互、视觉评审或原生导出复核。
 
 如果请求最初只有风格名或描述，Make 与 `serve_deck.py` 都传入 `--style-request original-request.txt --style-selection style-selection.json`。[参考前置检查](style-preflight.md)在制作前核对研究与选型证据，输出 `style-selection-report.json`。委托选型和使用生成背景都不豁免参考研究。已有具体参考或明确批准沿用时，保留原命令。
 

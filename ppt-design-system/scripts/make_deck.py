@@ -11,6 +11,7 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
@@ -39,6 +40,29 @@ def snapshot(data):
 
 def save_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def verify_html_delivery(stage, node="node"):
+    """Keep rejected artifacts and the real browser report for diagnosis."""
+    result = None
+    try:
+        result = subprocess.run([node, str(HERE / "audit_replay.cjs"), str(stage / "replay.html")],
+                                capture_output=True, text=True, timeout=90)
+        report = json.loads(result.stdout)
+        require(isinstance(report, dict), "Browser audit did not return an object")
+        passed = result.returncode == 0 and report.get("passed") is True
+        if result.stderr.strip():
+            report["stderr"] = result.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        passed, report = False, {"passed": False, "error": str(error)}
+    if result is not None:
+        report["process_returncode"] = result.returncode
+        if result.stderr.strip():
+            report["stderr"] = result.stderr.strip()
+    save_json(stage / "replay-audit.json", report)
+    return {"status": "passed" if passed else "failed", "report": "replay-audit.json",
+            "replay_sha256": sha256((stage / "replay.html").read_bytes()).hexdigest(),
+            "scope": "Static replay layout/font checks; editor interaction, visual identity and native Office remain separate."}
 
 
 def editor_model(system, plan, grammar, trace, manuscript):
@@ -245,7 +269,13 @@ def make(args, stage, *, export_token=None):
                       "pptx_bold": system["tokens"]["type"][name]["weight"] >= 600,
                       "reason": "Native PPTX uses regular/bold flags; exact CSS weight needs target-font verification."}
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
-    save_json(stage / "make-report.json", {"pages": len(pages), "base": model["base"],
+    report = {"pages": len(pages), "base": model["base"],
+              "delivery_status": "draft",
+              "html_layout_verification": {"status": "pending", "scope": "Generated draft; browser verification has not run."},
+              "required_fixed_assets": [
+                  {"page": page["id"], "layer": layer, **requirement,
+                   "sha256": system["fixed_assets"][requirement["asset"]]["sha256"]}
+                  for page in pages for layer, requirement in system["patterns"][page["pattern"]].get("required_fixed_assets", {}).items()],
               "font_verification": "Pending actual-font browser audit; native target fonts require separate inspection. Generation is not source-replay approval.",
               "html_embedded_fonts": [{k: face[k] for k in ("family", "file", "sha256", "weight", "style", "license_file")}
                                       for face in load(pack / "assets/assets-manifest.json").get("font_faces", [])],
@@ -257,8 +287,17 @@ def make(args, stage, *, export_token=None):
                               for layer in system["patterns"][page["pattern"]]["layers"] if layer["kind"] in {"chart", "table"}],
               "native_chart_layout_limit": "PowerPoint manages chart labels and plot geometry; chart tracking/leading may differ. Compare the target render with HTML before delivery.",
               "native_table_layout_limit": "Native clients may expand table rows. Inspect the rendered table and adjacent captions at the inherited font size.",
-              "edited_pages": list(edits["pages"]), "native_weight_limits": weight_limits if not args.html_only else []})
-    return True
+              "edited_pages": list(edits["pages"]), "native_weight_limits": weight_limits if not args.html_only else []}
+    save_json(stage / "make-report.json", report)
+    if getattr(args, "verify_html", False):
+        report["html_layout_verification"] = verify_html_delivery(stage, getattr(args, "node", "node"))
+        report["delivery_status"] = "layout_checked" if report["html_layout_verification"]["status"] == "passed" else "rejected"
+        report["font_verification"] = (
+            "HTML browser font check passed; generic fonts, source fidelity and native target fonts need separate review."
+            if report["delivery_status"] == "layout_checked" else
+            "HTML browser verification failed or is unavailable; see replay-audit.json. Native target fonts remain unverified.")
+        save_json(stage / "make-report.json", report)
+    return report["delivery_status"] != "rejected"
 
 
 def main():
@@ -271,6 +310,8 @@ def main():
     parser.add_argument("--inheritance-review", type=Path, help="Check reviewed layers against the source pack")
     parser.add_argument("--edits", type=Path, help="Edits saved from the HTML editor")
     parser.add_argument("--html-only", action="store_true", help="Skip the native export")
+    parser.add_argument("--verify-html", action="store_true", help="Run browser layout verification; retain rejected diagnostic drafts")
+    parser.add_argument("--node", default="node", help="Node.js executable for --verify-html")
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
     args = parser.parse_args()
     try:
@@ -285,8 +326,10 @@ def main():
             Image.DecompressionBombError, ValidationError) as error:
         parser.exit(2, f"Make rejected: {error}\n")
     if not success:
+        if (args.out / "replay-audit.json").exists():
+            parser.exit(2, f"HTML layout verification failed; diagnostic draft retained at {args.out}. See replay-audit.json.\n")
         parser.exit(2, f"Review the unmatched chapters in {args.out / 'compile-report.json'}\n")
-    print(f"Deck written to {args.out}")
+    print(f"{'Layout-checked draft' if args.verify_html else 'Unverified draft'} written to {args.out}")
 
 
 if __name__ == "__main__":

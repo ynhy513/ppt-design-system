@@ -153,7 +153,7 @@ def image_decisions_markdown(report):
             lines.extend(["未发现可自动判定的图像或结构线索。可结合页面预览补充。", ""])
             continue
         lines.extend([table(("对象", "源图注", "新稿主体", "建议", "理由", "不确定项"), (
-            (row["object"] or "页级结构", row["caption"] or "—",
+            (row["object"] or "页级线索", row["caption"] or "—",
              row["target"]["subject"] if row["target"] else "—", ACTIONS[row["action"]], row["reason"],
              " ".join(row["uncertainty"])) for row in page["decisions"])), ""])
     return "\n".join(lines)
@@ -184,7 +184,8 @@ def inventory_markdown(catalog, manifest):
               f"来源 SHA-256 `{catalog['source_sha256']}`", "",
               "原件可导出是文件证据。页面角色、取舍和实际渲染效果需结合预览核对。", ""]
     if kind == "pdf":
-        output += ["PDF 的区域来自图像绘制实例。实际裁切、遮挡和透明度以页面预览为准。", ""]
+        output += ["PDF 的区域来自图像绘制实例。实际裁切、遮挡和透明度以页面预览为准。",
+                   "本表只列图片流，不含矢量角色/贴纸等路径组；见逐页图像判断中的矢量待核对项。", ""]
     if kind == "pptx":
         output += ["组内对象保留原始坐标及父组地址。摆放时结合父组变换与预览核对。", ""]
     if kind == "image":
