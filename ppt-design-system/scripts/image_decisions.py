@@ -172,6 +172,12 @@ def image_report(catalog, manifest, signals, context=None, context_sha=None):
                               "reason": "页面有流程文字线索和成组的矢量对象。按新稿的顺序重建结构。",
                               "uncertainty": ["这是页级线索，仍需定位节点与连接线。"],
                               "caption": "", "media_count": 0, "target": None})
+        if signal.get("vector_objects", 0):
+            decisions.append({"object": None, "bounds": [], "role": "unknown", "action": "review",
+                              "reason": f"页面含 {signal['vector_objects']} 个矢量绘制对象，未作为独立素材导出。",
+                              "uncertainty": ["需看预览，区分底色、文字轮廓、图表与角色贴纸等图形；数量不代表可复用组件数。",
+                                              "重要图形需定位路径组、裁切和叠放，登记复用、延展或排除理由；没有图片流不代表没有素材。"],
+                              "caption": "", "media_count": 0, "target": None})
         pages.append({"page": page, "vector_objects": signal.get("vector_objects"), "decisions": decisions})
     return {"version": 1, "source_sha256": catalog["source_sha256"], "source_kind": catalog["source_kind"],
             "context_sha256": context_sha, "pages": pages}

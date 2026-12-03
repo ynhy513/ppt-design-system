@@ -41,3 +41,26 @@ For example, a shared top edge on two source images can transfer to peer compari
 Storyboard acceptance requires clear tasks/focus, traceable inheritance, bounded extensions and repetition/variation serving transitions/reading order. A text storyboard is planning evidence; rendering and final visual quality require separate verification.
 
 For another model/assets, bind overview/detail/callbacks to the same motif and lock reviewed rhythm/candidates through the [reproduction contract](reproducibility.en.md).
+
+## 4. Keep a selected sample from becoming a universal master
+
+For a choice such as “A cover + C content,” reuse the existing approval and state its scope. Separate shared anchors—type proportions/weights, color roles, light and material—from the sample's image ratio, slots and coordinates. Honor an explicit fixed-master or source-replay request. Do not reopen style selection merely to clarify routine production choices.
+
+Add these decisions to affected rows of the existing storyboard table or production notes. Do not insert unsupported metadata into the compiler's semantic manuscript or executable layouts:
+
+| Decision | Question to resolve |
+| --- | --- |
+| Reading task and entry focus | Does this page establish atmosphere, compare values, expose definitions or present actions? Allocate space to that task. |
+| Image role, action and gap | Try suitable originals and actual crops first. Allow an image-free page and rebalance it when an image serves no necessary role. If existing art supplies mood but lacks the required space, action or group relationship, name the gap before using the [image-role decision](image-roles.en.md). An atmospheric metaphor is not factual evidence. |
+| Reason for repetition or variation | Repeated numbered lists, measurement axes, headers and footers can support continuity. Recompose a repeated face or decorative rail that competes with unrelated content rather than changing only its crop point. |
+| Anchors and allowed changes | Preserve reviewed type proportions, color roles and identifying cues. Vary focus, image area, image/text placement, density or image omission by page task. Keep extensions in the production copy. |
+
+### Review the sequence before repairing details
+
+Inspect same-scale thumbnails alongside readable pages. Check repeated images, crops, frames and focal positions against the task they serve. Repetition is a review prompt, not an automatic failure based on a page, image or layout count; each page need not be different. Dense reference pages may retain one grid.
+
+When reuse becomes mechanical, correct role or space allocation before deciding that more assets are needed. Do not create variation by shrinking inherited type, dropping caveats, recoloring or random placement. Source only the role gaps recorded in the storyboard, then review identity, rights, actual crops and narrative fit.
+
+For a requested comparison, preserve the baseline. First compare a recomposition using the same assets, copy, data, type sizes and color values. Then keep that composition fixed and replace only gap-specific images and necessary crops. Report visual judgment, runtime checks and untested scope separately. This isolates comparison variables; it does not require three outputs for every deck.
+
+[Public cases and counterexamples](visual-rhythm-cases.en.md) illustrate both role-led variation and justified repetition. Planning, successful rendering and better comprehension are different evidence. Good samples made with manual direction do not establish autonomous model-selection stability.

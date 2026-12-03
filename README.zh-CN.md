@@ -12,6 +12,10 @@
 
 面向有本地文件和终端权限的编程助手。助手负责审阅参考和设计选择，仓库里的脚本负责扫描、编译、渲染和导出支持的对象。
 
+Skill已内置[HTML排版规则](ppt-design-system/references/html-layout.md)：固定幻灯片比例、编辑器/图库响应式布局、媒体尺寸与离线编辑保存复验。不要求额外安装 Modern Web Guidance；渲染/导出的既有运行依赖仍需配置。
+
+最终批量稿可使用 `--verify-html`：Make记录 `draft`、`layout_checked` 或 `rejected`，保留失败的浏览器报告。字阶/几何继承与必要视觉家族绑定沿现有复验路径检查；技术通过后仍需视觉及所需原生格式复核。
+
 ## 工作流程
 
 从参考稿提取一份可复用设计包。有了设计包，新稿可以直接从 Reuse 开始。选版遇到缺口或出现多个候选时，先看匹配报告，再调整并重试。
@@ -70,6 +74,10 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段三次 Bézier 自由曲线和组件分组。支持的小型数据图层还包括原生表格、带数据的条形图和折线图，走同一编辑与导出路径，并提供已审阅配方之间的有限重试。另存的单文件 HTML 可离线继续编辑，页面内直接下载 PPTX 和 PDF 需要启动本机编辑入口。[试验用法与限制](ppt-design-system/references/composition-fit.md) · [输出范围与复核](ppt-design-system/references/workflow.md#制作并编辑整套演示)
 
 本地修复进一步检查已审阅的栅格标志／页脚区域和实际行数容量，并明确图表单位、刻度和图例显示顺序。六份冻结候选稿通过浏览器回归，两套整稿已在 LibreOffice 独立渲染；来源区域标注和 Microsoft PowerPoint 验收仍是独立审阅。本轮重叠修复的证据与边界见下文。
+
+多页制作把共享风格锚点与样张的固定构图区分开：按职责评审重复裁切和版式，保留有用的重复，只为明确缺口补图。[分镜复验](ppt-design-system/references/visual-storyboard.md#4-防止把样张固化成全套母版) · [Apple、NASA、Oatly案例](ppt-design-system/references/visual-rhythm-cases.md)
+
+参考依靠材质建立辨识度时，与配色、字阶一起复核表面语言。可选印刷条形图在离线HTML改数后保留矢量斜线与墨色缺口；原生PPTX会明确报告不支持的效果，不静默退回平滑样式。[表面语言复验](ppt-design-system/references/style-guide.md#表面语言与实现) · [格式限制](ppt-design-system/references/composition-fit.md#原生数据图层)
 
 ## 使用案例
 

@@ -14,6 +14,34 @@ from style_catalog import catalog
 from test_design_replay import design_system
 
 
+def test_fixed_pdf_vector_derivative_requires_catalog_source_link(tmp_path, design_system):
+    pack=tmp_path/'pdf-pack';assets=pack/'assets';assets.mkdir(parents=True)
+    Image.new('RGBA',(20,16),'orange').save(assets/'mark.png')
+    fingerprint=sha256((assets/'mark.png').read_bytes()).hexdigest()
+    design_system['source']['kind']='pdf'
+    design_system['evidence']['main-page']['catalog_refs']=['p1-vectors']
+    design_system['fixed_assets']={'mark':{'file':'mark.png','sha256':fingerprint,'evidence':'main-page'}}
+    design_system['patterns']['editorial']['layers'].append({'kind':'image','id':'mark','asset':'mark',
+        'box':[70,40,20,20],'fit':'contain','position':[50,50]})
+    source_hash=design_system['source']['sha256']
+    catalog={'version':1,'pages':2,'source_sha256':source_hash,'objects':{
+        'p1-vectors':{'page':1,'object':1,'tokens':['vectors']}},'tokens':{'vectors':{'kind':'vector','value':{'page':1}}}}
+    grammar={'version':1,'source_sha256':source_hash,'elements':{'mark':{'kind':'image','family':'main',
+        'status':'inherited','objects':['p1-vectors'],'tokens':['vectors'],'relations':['comparison'],'use':'Identity mark'}},
+        'recipes':{'one':{'pattern':'editorial','relation':'comparison','focus':'title',
+            'fields':{'title':'title'},'items':[],'limits':{'title':50},'use_elements':{'mark':['title','mark']}}}}
+    manifest={'version':1,'source_sha256':source_hash,'objects':[],'derivatives':[
+        {'file':'mark.png','sha256':fingerprint,'sources':['p1-vectors'],'treatment':'Reviewed path-group render'}]}
+    for name,value in [('design-system',design_system),('element-catalog',catalog),('style-grammar',grammar)]:
+        (pack/(name+'.json')).write_text(json.dumps(value))
+    (pack/'STYLE.md').write_text('# Synthetic PDF derivative test\n')
+    (assets/'assets-manifest.json').write_text(json.dumps(manifest))
+    assert check_directory(pack,None)==[]
+    manifest['derivatives'][0]['sources']=[]
+    (assets/'assets-manifest.json').write_text(json.dumps(manifest))
+    assert any('Fixed PDF derivative has no catalog source link' in e for e in check_directory(pack,None))
+
+
 def test_package_keeps_native_tiff_with_png_derivative(tmp_path, design_system):
     original = tmp_path / "original.tiff"
     image = Image.new("RGBA", (12, 8), (0, 171, 200, 120))

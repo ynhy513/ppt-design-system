@@ -218,3 +218,36 @@ def test_chart_header_ticks_and_crossing_are_explicit(data_pack, tmp_path):
     # Horizontal native legends display series in reverse order; both HTML paths match that order and color.
     assert html.index('>Bookings</text>') < html.index('>Requests</text>')
     assert html.count('>requests</text>') == 1
+
+
+def test_printed_surface_preserves_quantitative_geometry_and_reports_native_gap(data_pack, tmp_path):
+    from data_layers import chart_html, config
+    s, manuscript, _, _ = data_pack
+    plot = s['patterns']['editorial']['layers'][-2]
+    data = {'categories': ['Zero', 'Missing', 'Measured'], 'series': [
+        {'name': 'Recorded', 'values': [0, None, 72]},
+        {'name': 'Complete', 'values': [0, 30, 56]}], 'unit': 'handovers'}
+    plot['palette'] = ['ink', 'accent']
+    flat = ET.fromstring(chart_html(data, config(plot, s)).split('</svg>')[0] + '</svg>')
+    plot['chart_finish'] = 'printed'
+    printed = ET.fromstring(chart_html(data, config(plot, s)).split('</svg>')[0] + '</svg>')
+    def bars(svg):
+        return { (r.get('data-series'), r.get('data-category')):
+                 [float(r.get(k)) for k in ('x', 'y', 'width', 'height')]
+                 for r in svg.iter('rect') if 'data-series' in r.attrib }
+    assert bars(printed) == bars(flat)
+    assert len(bars(printed)) == 5 and bars(printed)[('0', '0')][2] == 0
+    assert ('0', '1') not in bars(printed)  # Missing is not painted as a zero.
+    assert [t.text for t in flat.iter('text')] == [t.text for t in printed.iter('text')]
+    assert len(list(printed.iter('mask'))) == 1 and not list(flat.iter('mask'))
+    assert check_system(s)
+    altered = deepcopy(s)
+    altered['patterns']['editorial']['layers'][-2]['chart_finish'] = 'flat'
+    assert 'plot: chart finish changed' in check_inherited_layout(s, altered, {
+        'source_pattern': 'editorial', 'production_pattern': 'editorial', 'layers': {'plot': {}}})
+    page = {'id': 'results', 'pattern': 'editorial', 'slots': manuscript['chapters'][0]['fields']}
+    with pytest.raises(ValueError, match='native PPTX fidelity is not implemented'):
+        write_pptx(s, [page], {}, None, tmp_path/'unsupported.pptx')
+    plot['chart_type'] = 'line'
+    with pytest.raises(ValueError, match='bar charts only'):
+        config(plot, s)

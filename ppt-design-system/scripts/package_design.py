@@ -158,6 +158,10 @@ def validate_pack(names, read):
     for asset in system.get("fixed_assets", {}).values():
         check_reference(asset)
         evidence = system["evidence"][asset["evidence"]]
+        if system["source"]["kind"] == "pdf":
+            if not evidence_objects(evidence) <= derivatives.get(asset["file"], set()):
+                errors.append(f"Fixed PDF derivative has no catalog source link: {asset['file']}")
+            continue
         object_id = f"p{evidence['page']}-o{evidence['objects'][0]}"
         source_hash = asset.get("source_sha256", asset["sha256"])
         if source_hash not in {m["sha256"] for m in originals.get(object_id, [])}:

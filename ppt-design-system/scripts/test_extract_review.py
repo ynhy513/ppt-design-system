@@ -6,7 +6,50 @@ import pytest
 
 from compile_story import compile_story
 from extract_review import coverage, scan_source
+from image_decisions import image_report
 from test_design_replay import design_system
+
+
+def test_vector_only_pdf_stays_visible_as_unresolved_artwork(tmp_path):
+    # Curves are not embedded image streams; a vector-only page must still request review.
+    source = tmp_path / "vector-only.pdf"
+    drawing = b"1 0.5 0 rg 40 50 m 40 150 160 150 160 50 c f\n"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+        b"<< /Length %d >>\nstream\n" % len(drawing) + drawing + b"endstream",
+    ]
+    data = b"%PDF-1.4\n"
+    offsets = [0]
+    for index, value in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n" % index + value + b"\nendobj\n"
+    start = len(data)
+    data += b"xref\n0 5\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % offset for offset in offsets[1:])
+    data += b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % start
+    source.write_bytes(data)
+    out = tmp_path / "scan"
+    out.mkdir()
+    _, manifest = scan_source(source, out)
+    report = json.loads((out / "image-decisions.json").read_text())
+    page = report["pages"][0]
+    assert manifest["objects"] == []
+    assert page["vector_objects"] > 0
+    assert len(page["decisions"]) == 1
+    row = page["decisions"][0]
+    assert row["action"] == "review" and row["role"] == "unknown" and row["media_count"] == 0
+    assert row["bounds"] == []  # No fabricated sticker bounds or semantic classification.
+    assert "未发现可自动判定" not in (out / "image-decisions.md").read_text()
+
+
+def test_vector_notice_does_not_hide_process_or_raster_decisions():
+    catalog = {"pages": 1, "source_sha256": "0" * 64, "source_kind": "pdf", "objects": {
+        "p1-image-1": {"page": 1, "kind": "PDF_IMAGE", "bounds": [0, 0, 1, 1]}}}
+    manifest = {"objects": [{"id": "p1-image-1", "media": []}]}
+    rows = image_report(catalog, manifest, {1: {"vector_objects": 15, "process_cue": True}})["pages"][0]["decisions"]
+    assert [row["role"] for row in rows] == ["unknown", "process", "unknown"]
+    assert [row["action"] for row in rows] == ["review", "redraw", "review"]
 
 
 def test_pdf_scan_keeps_original_jpeg_and_occurrences(tmp_path):

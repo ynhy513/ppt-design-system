@@ -23,7 +23,7 @@ FIELDS = {
     "line": ({"points", "stroke", "weight"}, {"arrow"}),
     "curve": ({"points", "stroke", "weight"}, {"arrow"}),
     "motif": ({"box", "motif"}, {"paint", "bindings"}),
-    "chart": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "palette", "chart_type"}, set()),
+    "chart": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "palette", "chart_type"}, {"chart_finish"}),
     "table": ({"box", "slot", "type", "ink", "fill", "stroke", "weight", "header_fill"}, set()),
 }
 TOKEN_GROUPS = {
@@ -95,6 +95,9 @@ def check_layers(layers, system, motif_slots=None):
             require(not inside_motif, f"Data layers are top-level only: {identifier}")
             require(all(name in system["tokens"]["colors"] for name in layer.get("palette", [])),
                     f"Unknown chart palette token on {identifier}")
+        if kind == "chart":
+            require(layer.get("chart_finish", "flat") != "printed" or layer["chart_type"] == "bar",
+                    f"Printed finish supports bar charts only: {identifier}")
         if "slot" in layer:
             name = layer["slot"]
             require(name not in slots, f"Unavailable or repeated slot: {name}")
@@ -154,10 +157,14 @@ def check_system(system):
     for key, rule in rules.items():
         require(all(ref in evidence for ref in rule["evidence"]), f"Missing evidence for rule {key}")
     fixed_assets = system.get("fixed_assets", {})
-    require(not fixed_assets or system["source"]["kind"] == "pptx", "Fixed image verification requires a PPTX source")
+    require(not fixed_assets or system["source"]["kind"] in {"pptx", "pdf"}, "Fixed images require PPTX originals or reviewed PDF derivatives")
     for key, asset in fixed_assets.items():
         ref = evidence.get(asset["evidence"])
-        require(ref and len(ref.get("objects", [])) == 1, f"Fixed image requires one source object: {key}")
+        if system["source"]["kind"] == "pptx":
+            require(ref and len(ref.get("objects", [])) == 1, f"Fixed image requires one source object: {key}")
+        else:
+            require(ref and ref.get("catalog_refs") and "source_sha256" not in asset,
+                    f"Fixed PDF image requires catalog evidence and a reviewed derivative, not a native-media hash: {key}")
     token_keys = {f"{group}.{name}" for group, items in system["tokens"].items() for name in items}
     require(system["token_rules"].keys() == token_keys, "Every token needs exactly one provenance rule")
     for name, rule in system["token_rules"].items():

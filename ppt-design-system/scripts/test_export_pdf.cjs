@@ -8,6 +8,25 @@ const { promisify } = require('node:util');
 
 const run = promisify(execFile);
 
+test('PDF uses the same fixed-asset byte requirement as the replay audit', async () => {
+  const {createHash}=require('node:crypto');
+  const folder=await mkdtemp(join(tmpdir(),'deck-fixed-pdf-'));
+  const input=join(folder,'replay.html'), output=join(folder,'deck.pdf');
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=';
+  const requirement={page:'p',layer:'art',asset:'source-art',purpose:'Preserve reviewed artwork',sha256:'0'.repeat(64)};
+  const exportPdf=()=>run(process.execPath,[join(__dirname,'export_pdf.cjs'),input,output]);
+  try {
+    await writeFile(input,`<main><article id="p"><img data-layer="art" width="50" height="50" src="data:image/png;base64,${png}"></article></main>`);
+    await writeFile(join(folder,'make-report.json'),JSON.stringify({required_fixed_assets:[requirement]}));
+    await assert.rejects(exportPdf,error=>{assert.equal(error.code,2);assert.match(error.stderr,/required fixed asset bytes do not match/);return true});
+    await assert.rejects(readFile(output),{code:'ENOENT'});
+    requirement.sha256=createHash('sha256').update(Buffer.from(png,'base64')).digest('hex');
+    await writeFile(join(folder,'make-report.json'),JSON.stringify({required_fixed_assets:[requirement]}));
+    await exportPdf();
+    assert.equal((await readFile(output)).subarray(0,5).toString(),'%PDF-');
+  } finally {await rm(folder,{recursive:true,force:true})}
+});
+
 test('reviewed PDF rejects wrapped titles and overflowing slots but allows hanging spaces', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'deck-pdf-'));
   const input = join(folder, 'replay.html');

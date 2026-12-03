@@ -40,3 +40,13 @@ With the [element-to-page workflow](element-compilation.en.md), derive `STYLE.md
 5. **Checks/sources:** dry-run new content through selection, slot binding and hierarchy review. For multiple pages, use [visual storyboarding](visual-storyboard.en.md) with page roles/placeholders, shared rules and per-page extensions. List exact evidence, unknowns and completed check types.
 
 Cross-reference facts/rules by ID when useful. Keep practical instructions easy to find and evidence centralized. Label locally supported rules as observations/extensions. New-copy acceptance checks hierarchy, relation to the source language and content fit.
+
+## Surface language and implementation
+
+When hand-drawn, collage or print surfaces identify a reference, record more than palette and type in the existing STYLE notes: **source page/region → visible feature → affected components and scale/coverage → implementation binding → rendered evidence and limits**. Break “hand-drawn” into observed hatching/dots, ink dropout, grain, edges or lettering rather than retaining only the adjective. Not every reference needs texture.
+
+Retain suitable originals with their rights. Mark newly drawn vector patterns or procedural grain as reconstructed extensions, not extracted original material. Native flat fields do not automatically replace identity-bearing paper, ink or brushwork; keep unresolved effects visible and show the difference.
+
+For charts, preserve values, zero, endpoints, missing states and readable labels before applying material inside fills, non-quantitative contours or separate backdrops. Use the same patterns in legends and series. Do not move value endpoints or distort axes to create a hand-drawn appearance. Compare one same-data exhibit with the source and flat version before extending the deck. Check whether data edits, saved/reopened files and requested exports retain the surface; a runtime pass is separate from visual-style acceptance.
+
+Small horizontal bars can optionally use the [data-layer printed surface](composition-fit.en.md#native-data-layers). This is not a general hand-drawing engine; suitability depends on the active reference. Report unsupported native PPTX effects rather than silently reverting to a flat style.

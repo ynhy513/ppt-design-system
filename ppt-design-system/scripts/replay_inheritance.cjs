@@ -1,6 +1,7 @@
 /* Validate reviewed layers in the browser, including automatic line wrapping. */
 const { readFileSync } = require('node:fs');
 const { dirname, resolve } = require('node:path');
+const { createHash } = require('node:crypto');
 
 function readOptionalReport(input, name) {
   try {
@@ -9,6 +10,36 @@ function readOptionalReport(input, name) {
     if (error.code === 'ENOENT') return {};
     throw error;
   }
+}
+
+function readFixedAssetRequirements(input) {
+  const receipt = readOptionalReport(input, 'receipt.json');
+  const fromReceipt = (receipt.pages || []).flatMap(page => (page.required_fixed_assets || []).map(asset => ({
+    ...asset, page: page.id,
+  })));
+  return fromReceipt.length ? fromReceipt : (readOptionalReport(input, 'make-report.json').required_fixed_assets || []);
+}
+
+async function checkFixedAssets(page, requirements) {
+  const issues = [];
+  for (const expected of requirements) {
+    const images = page.locator(`main > article[id="${expected.page}"] > img[data-layer="${expected.layer}"]`);
+    const source = await images.evaluateAll(matches => {
+      if (matches.length !== 1) return null;
+      const [image] = matches;
+      const rect = image.getBoundingClientRect(), slide = image.parentElement.getBoundingClientRect();
+      const style = getComputedStyle(image);
+      const intersects = rect.left < slide.right && rect.right > slide.left && rect.top < slide.bottom && rect.bottom > slide.top;
+      return image.complete && image.naturalWidth && rect.width && rect.height && intersects &&
+        style.visibility === 'visible' && Number(style.opacity) > 0 ? image.currentSrc : null;
+    });
+    const label = `${expected.page}/${expected.layer} (${expected.asset}) — ${expected.purpose}`;
+    const bytes = source?.match(/^data:image\/(?:png|jpeg|webp);base64,(.+)$/)?.[1];
+    if (!bytes) issues.push(`${label}: required fixed asset is missing or invisible`);
+    else if (createHash('sha256').update(Buffer.from(bytes, 'base64')).digest('hex') !== expected.sha256)
+      issues.push(`${label}: required fixed asset bytes do not match`);
+  }
+  return issues;
 }
 
 const reviewRenderedInheritance = require('../assets/layout-review.cjs');
@@ -29,10 +60,10 @@ async function checkRenderedFonts(page) {
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
     const {root} = await cdp.send('DOM.getDocument');
-    const selector = 'main > article .text span, main > article .data-layer svg text, main > article .data-table th, main > article .data-table td';
+    const selector = 'main > article .text span, main > article .text:not(:has(span)), main > article .data-layer svg text, main > article .data-table th, main > article .data-table td';
     const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector});
     const declarations = await page.locator(selector).evaluateAll(nodes => nodes.map(node => ({
-      page: node.closest('article').id, layer: node.closest('[data-layer]').dataset.layer,
+      page: node.closest('article').id, layer: node.closest('[data-layer]')?.dataset.layer || '<unmapped>',
       text: node.textContent, declared: getComputedStyle(node).fontFamily,
     })));
     const loadedFaces = await page.evaluate(() => [...document.fonts].filter(face => face.status === 'loaded')
@@ -61,4 +92,5 @@ async function checkRenderedText(pages, { collisions = false } = {}) {
   return pages.evaluateAll(reviewRenderedInheritance.text, collisions);
 }
 
-module.exports = { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport };
+module.exports = { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport,
+  checkFixedAssets, readFixedAssetRequirements };

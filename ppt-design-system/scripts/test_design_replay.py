@@ -150,6 +150,10 @@ def test_inheritance_review_covers_used_patterns_and_guards_backdrop(design_syst
     assert set(verify_inherited_layout(path, production, [page, {"pattern": "new-layout", "id": "interior"}])) == {
         "editorial", "new-layout",
     }
+    rendered = verify_inherited_layout(path, production, [page])["editorial"]
+    assert rendered["canvas_ratio"] == 16 / 9
+    assert rendered["layers"]["title"]["font_size_cqw"] == 2
+    assert rendered["layers"]["title"]["box"] == revised[1]["box"]
     with pytest.raises(ValueError, match="Missing inheritance review for: missing"):
         verify_inherited_layout(path, production, [page, {"pattern": "missing"}])
     binding["lines"] = 2
@@ -161,6 +165,8 @@ def test_inheritance_review_covers_used_patterns_and_guards_backdrop(design_syst
     production["patterns"]["editorial"]["background"] = "ink"
     with pytest.raises(ValueError, match="background #FFFFFF → #20182C"):
         verify_inherited_layout(path, production, [page])
+
+
     production["patterns"]["editorial"]["background"] = "paper"
     color_only = {"source_pattern": "editorial", "production_pattern": "editorial", "background": True, "layers": {}}
     assert not check_inherited_layout(design_system, production, color_only)
@@ -183,6 +189,34 @@ def test_inheritance_review_covers_used_patterns_and_guards_backdrop(design_syst
     path.write_text(json.dumps(record))
     with pytest.raises(ValueError, match="reviewed change requires a reason"):
         verify_inherited_layout(path, production, [page])
+
+
+def test_required_visual_family_needs_an_actual_page_use(design_system, tmp_path):
+    # Synthetic mark only: this tests binding, not whether the artwork matches a brand.
+    design_system["motifs"]["identity-mark"] = [
+        {"kind": "box", "id": "shape", "box": [0, 0, 100, 100], "fill": "ink"}]
+    design_system["patterns"]["editorial"]["layers"].append(
+        {"kind": "motif", "id": "mark", "motif": "identity-mark", "box": [80, 70, 10, 20], "bindings": {}})
+    (tmp_path / "source.json").write_text(json.dumps(design_system))
+    requirement = {"evidence": ["main-page"], "reason": "Identity mark must survive reuse", "decision": "pending", "uses": []}
+    record = {"source_system": "source.json", "reviews": {"editorial": {
+        "source_pattern": "editorial", "layers": {"title": {}}}}, "visual_requirements": {"identity-mark": requirement}}
+    path = tmp_path / "review.json"
+    pages = [{"id": "page", "pattern": "editorial", "slots": {"title": "Same copy"}}]
+    def check():
+        path.write_text(json.dumps(record))
+        return verify_inherited_layout(path, design_system, pages)
+    with pytest.raises(ValueError, match="unresolved pending"): check()
+    requirement["decision"] = "extend"
+    with pytest.raises(ValueError, match="recognized but no page use"): check()
+    requirement["uses"] = [{"pattern": "editorial", "layer": "title"}]
+    with pytest.raises(ValueError, match="not a generic text/box"): check()
+    requirement["uses"] = [{"pattern": "editorial", "layer": "mark"}]
+    result = check()
+    assert result["editorial"]["required_visuals"][0]["layer"] == "mark"
+    design_system["patterns"]["unused"] = deepcopy(design_system["patterns"]["editorial"])
+    requirement["uses"][0]["pattern"] = "unused"
+    with pytest.raises(ValueError, match="no use in the actual deck"): check()
 
 
 def test_inherited_image_backing_checks_crop_and_fixed_asset(design_system):

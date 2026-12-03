@@ -1,7 +1,8 @@
 /* Print the complete static replay, one edge-to-edge 16:9 slide per PDF page. */
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport } = require('./replay_inheritance.cjs');
+const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport,
+  checkFixedAssets, readFixedAssetRequirements } = require('./replay_inheritance.cjs');
 
 async function main() {
   const [input, output] = process.argv.slice(2);
@@ -32,6 +33,7 @@ async function main() {
     const issues = await checkRenderedInheritance(pages, inheritance);
     issues.push(...(await checkRenderedFonts(page)).issues);
     issues.push(...await checkRenderedText(pages, {collisions:true}));
+    issues.push(...await checkFixedAssets(page, readFixedAssetRequirements(input)));
     if (issues.length) {
       console.error(issues.join('\n'));
       process.exitCode = 2;

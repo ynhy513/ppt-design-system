@@ -1,6 +1,7 @@
 """Compare reviewed title, text, and highlight layers against the original design pack."""
 
 import argparse
+from copy import deepcopy
 from math import isfinite
 from pathlib import Path
 
@@ -65,6 +66,8 @@ def check_inherited_layout(source, production, review):
         if before["kind"] == after["kind"] and before["kind"] in {"chart", "table"}:
             if before.get("chart_type") != after.get("chart_type"):
                 errors.append(f"{identifier}: chart type changed")
+            if before.get("chart_finish", "flat") != after.get("chart_finish", "flat"):
+                errors.append(f"{identifier}: chart finish changed")
             old_colors = [source["tokens"]["colors"][x] for x in before.get("palette", [])]
             new_colors = [production["tokens"]["colors"][x] for x in after.get("palette", [])]
             if old_colors != new_colors:
@@ -125,7 +128,16 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
         review = dict(reviews[name], production_pattern=name)
         issues = check_inherited_layout(source, production, review)
         require(not issues, f"{name}: " + "\n".join(issues))
-        results[name] = {"source_pattern": review["source_pattern"], "layers": review["layers"]}
+        bindings = deepcopy(review["layers"])
+        for identifier, binding in bindings.items():
+            layer = next(x for x in production["patterns"][name]["layers"]
+                         if x["id"] == binding.get("target", identifier))
+            if "box" in layer:
+                binding["box"] = layer["box"]
+                binding["rotation"] = layer.get("rotation", 0)
+            if layer["kind"] == "text":
+                binding["font_size_cqw"] = production["tokens"]["type"][layer["type"]]["size"]
+        results[name] = {"source_pattern": review["source_pattern"], "canvas_ratio": 16 / 9, "layers": bindings}
         if review.get("background"):
             results[name]["background"] = background_color(source, review["source_pattern"])
         capacity = review.get("text_capacity", {})
@@ -152,6 +164,32 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
                 f"{name}: invalid protected region box")
         if regions:
             results[name]["protected_regions"] = regions
+    visual_requirements = record.get("visual_requirements", {})
+    require(isinstance(visual_requirements, dict), "visual_requirements must map family IDs to decisions")
+    for identifier, requirement in visual_requirements.items():
+        require(isinstance(requirement, dict) and requirement.keys() == {"evidence", "reason", "decision", "uses"},
+                f"Visual requirement {identifier}: needs evidence, reason, decision and uses")
+        require(isinstance(requirement["reason"], str) and requirement["reason"].strip()
+                and isinstance(requirement["evidence"], list) and requirement["evidence"]
+                and all(isinstance(e, str) and e in source["evidence"] for e in requirement["evidence"]),
+                f"Visual requirement {identifier}: missing source evidence/reason")
+        require(isinstance(requirement["decision"], str) and requirement["decision"] in {"reuse", "extend"},
+                f"Visual requirement {identifier}: unresolved {requirement['decision']}; retain the gap before delivery")
+        uses = requirement["uses"]
+        require(isinstance(uses, list) and uses, f"Visual requirement {identifier}: recognized but no page use")
+        used = False
+        for use in uses:
+            require(isinstance(use, dict) and use.keys() == {"pattern", "layer"}
+                    and use["pattern"] in production["patterns"], f"Visual requirement {identifier}: invalid page use")
+            layer = next((x for x in production["patterns"][use["pattern"]]["layers"] if x["id"] == use["layer"]), None)
+            require(layer and layer["kind"] in {"image", "motif"},
+                    f"Visual requirement {identifier}: bind an image/motif layer, not a generic text/box")
+            if use["pattern"] in required:
+                used = True
+                results[use["pattern"]].setdefault("required_visuals", []).append({
+                    "id": identifier, "layer": use["layer"], "decision": requirement["decision"],
+                    "evidence": requirement["evidence"], "reason": requirement["reason"]})
+        require(used, f"Visual requirement {identifier}: no use in the actual deck")
     for page in pages:
         pattern = page["pattern"]
         edited_boxes = (boxes or {}).get(page["id"], {})

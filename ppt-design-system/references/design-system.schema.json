@@ -150,6 +150,7 @@
           "id": {"$ref": "#/$defs/id"},
           "kind": {"enum": ["box", "text", "image", "line", "curve", "motif", "chart", "table"]},
           "chart_type": {"enum": ["bar", "line"]},
+          "chart_finish": {"enum": ["flat", "printed"]},
           "palette": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/id"}},
           "header_fill": {"$ref": "#/$defs/id"},
           "box": {"$ref": "#/$defs/box"},
