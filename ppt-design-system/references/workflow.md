@@ -5,7 +5,7 @@
 在仓库根目录运行以下命令，或用实际的 Skill 安装路径代替 `ppt-design-system`。使用 Python 3.11 和独立虚拟环境。
 
 ```bash
-python -m pip install python-pptx Pillow jsonschema pdfplumber
+python -m pip install python-pptx Pillow jsonschema pdfplumber pytest
 python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-catalog.json
 ```
 
@@ -23,11 +23,14 @@ PDF 页有矢量绘制对象时，即使未导出图片流，逐页判断也会�
 
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
+python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
+
+`scaffold` 从既有扫描目录读取 `element-catalog.json` 与 `assets/assets-manifest.json`，核对来源 SHA 后输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json`，并列出待补项（`family`、`evidence`、`tokens`、`patterns`、`elements`、`recipes`）。该命令只复用扫描已知事实，不自动推断版式或配方；扫描缺失、来源不一致或输出目录已存在时退出码为 `2`。
 
 两步都输出 `asset-inventory.md`、`component-coverage.md` 和 `component-coverage.json`。用新的输出目录保留每轮结果。扫描阶段同时生成 `element-catalog.json` 和 `assets/assets-manifest.json`，供挑选入包的原件和区域。PPTX 扫描可见幻灯片对象树中的内嵌图，保留对象实例、包内地址和裁切。PDF 按绘制实例导出图流，原件按指纹去重，另记区域、滤镜和解码或掩码依赖。截图只登记整张图的像素证据，后续可登记裁切及重建件。母版独有的对象、链接资源、PDF 矢量绘图和截图内分层需要结合原稿另行审阅。
 
@@ -73,9 +76,43 @@ python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-c
 ```bash
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
+python ppt-design-system/scripts/package_design.py examples/minimal-pack
 ```
 
+结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。可参考最小可运行样例 `examples/minimal-pack/`（及外侧 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）。
+
 命令检查目录、语法、素材指纹及登记的来源链接。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
+
+## 原文与可见文案对照
+
+在编译前与渲染后，将语义文稿及最终 HTML/PPTX 可见文案与用户原始 UTF-8 文案（`original.txt`）逐段核对：
+
+```bash
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json --out copy-report.json
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json \
+  --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
+  --approval copy-approval.json --out out/copy-report.json
+```
+
+- `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 Unicode 码点区间 `fragments`，用 RFC 6901 JSON Pointer `path` 定位文稿槽位、用 `page` 与 `layers` 定位固定模板文字，并标明 `"origin": "source"` 或 `"added"`：
+  ```json
+  {
+    "version": 1,
+    "original_sha256": "<64位 sha256>",
+    "fragments": [{"id": "title-1", "start": 0, "end": 2}],
+    "targets": [
+      {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["title-1"]},
+      {"path": "/chapters/0/fields/kicker", "origin": "added"},
+      {"page": "p01", "layers": ["brand", "footer"], "origin": "added"}
+    ]
+  }
+  ```
+- 比对仅对换行、空白与全半角字符做有限归一；原文遗漏（`omitted`）、未映射新增（`added`）、改写（`rewritten`）、模板遗留字（`template_text`）及渲染偏差（`rendered_mismatch`）均会被拦截（自动页码豁免，页脚文字计入）。
+- `"origin": "added"` 仅算披露。必须将披露后的新增/改动展示给用户，取得明确批准文件 `copy-approval.json`（绑定 `original_sha256`、`manuscript_sha256`、`copy_map_sha256`、`edits_sha256` 与 `diff_sha256`）；任何改稿都会使旧批准自动失效。
+- 刻意留空的槽位请传 `""`：HTML、编辑器、内容与版式审计及 PPTX 均会跳过该槽位，不生成空框。
+- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 传入 `--original`、`--copy-map` 与 `--approval` 时，只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照或待批准时最高为 `draft`。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
 
 ## 制作并编辑整套演示
 
@@ -90,7 +127,7 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscri
 
 可输入已校验的设计包目录或 ZIP。文稿沿用 Reuse 的语义结构。固定素材从包内读取，可换素材从 `--assets` 读取，已登记的随包照片可用 `pack:文件名` 填入可换图片槽。传入 `--source` 可再次核对原稿和固定素材。首次匹配缺口写入 `compile-report.json`，确认补足后重新执行。
 
-`--verify-html` 使用 Node/Playwright/Chromium，可指定 `--node /path/to/node`。它保留 `replay-audit.json`，将 `make-report.json` 标为 `layout_checked` 或 `rejected`；省略此参数时生成未验证的 `draft`。拒绝时退出码为2，诊断输出目录仍保留。布局检查不能代替编辑器交互、视觉评审或原生导出复核。
+`--verify-html` 使用 Node/Playwright/Chromium，可指定 `--node /path/to/node`。它保留 `replay-audit.json`，仅当 `--verify-html` 与 `--original`/`--copy-map`/`--approval` 文案复验同时通过时将 `make-report.json` 标为 `layout_checked`；省略或待批准时最高为 `draft`，失败时为 `rejected`。拒绝时退出码为2，诊断输出目录仍保留。布局检查不能代替编辑器交互、视觉评审或原生导出复核。
 
 如果请求最初只有风格名或描述，Make 与 `serve_deck.py` 都传入 `--style-request original-request.txt --style-selection style-selection.json`。[参考前置检查](style-preflight.md)在制作前核对研究与选型证据，输出 `style-selection-report.json`。委托选型和使用生成背景都不豁免参考研究。已有具体参考或明确批准沿用时，保留原命令。
 
