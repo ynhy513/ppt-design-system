@@ -143,7 +143,7 @@ test('actual CJK glyphs reject silent fallback and preserve explicit and generic
     const setup = (family, text) => page.setContent(`<html lang="zh-CN"><main><article id="p1">
       <div class="text" data-layer="title" style='font:24px ${family}'><span>${text}</span></div></article></main></html>`);
     await setup('DefinitelyMissingFidelityReviewFont, sans-serif', '原始标题');
-    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font DefinitelyMissingFidelityReviewFont/);
+    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font stack DefinitelyMissingFidelityReviewFont/);
     await setup('sans-serif', '原始标题');
     assert.deepEqual((await checkRenderedFonts(page)).issues, []);
     await setup(`"${latin}", "${cjk}", sans-serif`, '原始标题 Q4');
@@ -163,9 +163,38 @@ test('actual CJK glyphs reject silent fallback and preserve explicit and generic
     await setup('DefinitelyMissingFidelityReviewFont, sans-serif', '2026');
     assert.match((await checkRenderedFonts(page)).issues.join(), /declared primary font DefinitelyMissingFidelityReviewFont/);
     await setup(`"${latin}", "Noto Sans CJK Missing Fixture", sans-serif`, '原始标题 Q4');
-    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font Noto Sans CJK Missing Fixture/);
+    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font stack .*Noto Sans CJK Missing Fixture/);
   } finally { await browser.close(); }
 });
+
+test('macOS glyph evidence distinguishes implicit partial fallback and explicit font order',
+  {skip: process.platform !== 'darwin' && 'Uses macOS system CJK fonts'}, async () => {
+    const browser = await chromium.launch({executablePath: process.env.REPLAY_CHROMIUM});
+    try {
+      const page = await browser.newPage({offline: true});
+      const setup = (stack, text) => page.setContent(`<html lang="zh-CN"><main><article id="p1">
+        <div class="text" data-layer="title" style='font:24px ${stack}'><span>${text}</span></div></article></main></html>`);
+      const entry = {page: 'p1', layers: ['title'], from: 'Inter', to: 'PingFang SC', east_asian: 'PingFang SC'};
+      for (const width of [1200, 390]) {
+        await page.setViewportSize({width, height: 900});
+        await setup('"PingFang SC", sans-serif', '年度복판');
+        const implicit = await checkRenderedFonts(page, [entry]);
+        assert.match(implicit.issues.join(), /did not account for all rendered glyphs/);
+        assert.deepEqual(implicit.fonts[0].actual.map(face => [face.familyName, face.glyphCount]).sort(),
+          [['Apple SD Gothic Neo', 2], ['PingFang SC', 2]]);
+        assert.equal(implicit.fonts[0].substitutions[0].status, 'missing');
+        await setup('"PingFang SC", "Apple SD Gothic Neo", sans-serif', '年度복판');
+        const explicit = await checkRenderedFonts(page, [entry]);
+        assert.deepEqual(explicit.issues, []);
+        assert.equal(explicit.fonts[0].substitutions[0].status, 'rendered');
+        await setup('"Arial Unicode MS", "PingFang SC", sans-serif', '2026 年度复盘');
+        const primary = await checkRenderedFonts(page);
+        assert.deepEqual(primary.issues, []);
+        assert.deepEqual(primary.fonts[0].actual.map(face => [face.familyName, face.glyphCount]),
+          [['Arial Unicode MS', 9]]);
+      }
+    } finally { await browser.close(); }
+  });
 
 test('PDF export stops on unavailable primary fonts even without an inheritance sidecar', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'deck-font-'));

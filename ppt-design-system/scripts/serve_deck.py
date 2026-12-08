@@ -38,6 +38,7 @@ def serve(args):
         preview_args = argparse.Namespace(**{**vars(args), "html_only": True})
         require(make(preview_args, stage, export_token=token), "文稿含未匹配页面，请先审阅制作报告。")
         editor = (stage / "deck.html").read_bytes()
+        legacy_edits = (stage / "edits.json").read_bytes() if args.legacy_review_sha256 else None
 
     class EditorRequest(BaseHTTPRequestHandler):
         def respond(self, status, data, mime, filename=None, delivery=None):
@@ -96,10 +97,14 @@ def serve(args):
                     folder = Path(temporary)
                     edits = folder / "edits.json"
                     edits.write_bytes(data)
+                    initial_edits = None
+                    if legacy_edits is not None:
+                        initial_edits = folder / "initial-edits.json"
+                        initial_edits.write_bytes(legacy_edits)
                     stage = folder / "export"
                     stage.mkdir()
                     request_args = argparse.Namespace(**{**vars(args), "edits": edits, "html_only": extension == "pdf"})
-                    if not make(request_args, stage):
+                    if not make(request_args, stage, initial_edits=initial_edits):
                         report_file = stage / "make-report.json"
                         if report_file.exists():
                             report = json.loads(report_file.read_text(encoding="utf-8"))

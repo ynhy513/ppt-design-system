@@ -30,6 +30,8 @@ def add_arguments(parser):
     parser.add_argument("--original", type=Path, help="Original user copy in UTF-8")
     parser.add_argument("--copy-map", type=Path, help="Original fragment-to-target map")
     parser.add_argument("--approval", type=Path, help="Explicit user approval for the reported changes")
+    parser.add_argument("--legacy-review-sha256",
+                        help="Independently recorded original inheritance review SHA-256 for legacy --edits")
 
 
 def normalize(text):
@@ -151,7 +153,7 @@ def changes(original, mapping, copy, *, has_pack):
         require(isinstance(identifier, str) and identifier and identifier not in fragments
                 and type(start) is int and type(end) is int and 0 <= start < end <= len(original)
                 and original[start:end].strip(), "Invalid, empty or duplicate original fragment")
-        fragments[identifier] = original[start:end]
+        fragments[identifier] = (start, end)
         intervals.append((start, end))
     end = 0
     for start, next_end in sorted(intervals):
@@ -183,15 +185,24 @@ def changes(original, mapping, copy, *, has_pack):
         if not refs:
             add("template_text" if key[0] == "layer" else "added", key, "", value, origin == "added")
             continue
-        before = " ".join(fragments[ref] for ref in refs)
+        pieces, previous_end, reordered = [], None, False
+        for ref in refs:
+            start, end = fragments[ref]
+            if previous_end is not None:
+                gap = original[previous_end:start]
+                reordered |= start < previous_end
+                pieces.append(gap if start >= previous_end and not gap.strip() else " ")
+            pieces.append(original[start:end])
+            previous_end = end
+        before = "".join(pieces)
         if seen.intersection(refs) or len(set(refs)) != len(refs):
             add("template_text" if key[0] == "layer" else "added", key, before, value, False)
-        elif normalize(before) != normalize(value):
+        elif reordered or normalize(before) != normalize(value):
             add("rewritten", key, before, value, True)
         seen.update(refs)
-    for key, value in fragments.items():
+    for key, (start, end) in fragments.items():
         if key not in seen:
-            add("omitted", ("fragment", key), value, "", True)
+            add("omitted", ("fragment", key), original[start:end], "", True)
     return sorted(result, key=lambda change: (change["address"], change["kind"]))
 
 
@@ -208,8 +219,6 @@ def valid_sha(value):
 
 
 def approval_matches(approval, inputs, difference, entries, *, legacy_edits_sha=None):
-    if approval is None:
-        return False
     approval_fields(approval, {
         "version", "decision", "approved_by", "approved_at", "evidence", "inputs", "diff_sha256", "approved_change_ids",
     }, "approval record")
@@ -372,6 +381,10 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None,
                 "Edit file must be validated against the deck before approval")
         require(not edit_hash or paths["edits"], "Effective edits need a hash-bound input file")
         report["inputs"] = inputs = {**raw_inputs, "edits_sha256": edit_hash}
+        approval = getattr(args, "approval", None)
+        report["approval_sha256"] = digest(approval) if approval else None
+        record = load(approval) if approval else None
+        require(not approval or isinstance(record, dict), "Invalid approval record: expected an object")
         if not paths["original"] or not paths["copy_map"]:
             report["reason"] = "Original user copy and its map are required to advance beyond draft"
             return report
@@ -384,10 +397,8 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None,
         copy, expected = targets(manuscript, *(model or ()))
         report["changes"] = entries = changes(original, mapping, copy, has_pack=model is not None)
         report["diff_sha256"] = difference = json_hash(entries)
-        approval = getattr(args, "approval", None)
-        report["approval_sha256"] = digest(approval) if approval else None
-        approved = approval_matches(load(approval) if approval else None, inputs, difference, entries,
-                                    legacy_edits_sha=raw_inputs["edits_sha256"])
+        approved = approval is not None and approval_matches(record, inputs, difference, entries,
+                                                              legacy_edits_sha=raw_inputs["edits_sha256"])
         report["approval"] = "matched" if approved else ("missing_or_stale" if entries else "not_required")
         if not entries or approved and all(entry["disclosed"] for entry in entries):
             report["status"] = "passed"
@@ -405,9 +416,9 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None,
     return report
 
 
-def pack_model(pack, manuscript, edits, review_path=None):
+def pack_model(pack, manuscript, edits, review_path=None, legacy_review_sha=None):
     from check_inherited_layout import effective_fonts, verify_inherited_layout
-    from make_deck import apply_edits, effective_edit_record, production_editor_model
+    from make_deck import apply_edits, effective_edit_record, model_for_edits, production_editor_model
 
     names = ("design-system.json", "element-catalog.json", "style-grammar.json", MANIFEST)
     errors = check_directory(pack, None) if pack.is_dir() else check_zip(pack)
@@ -422,12 +433,13 @@ def pack_model(pack, manuscript, edits, review_path=None):
     supplied, effect = None, None
     if review_path:
         system, _, _ = effective_fonts(system, review_path)
+    require(legacy_review_sha is None or edits, "--legacy-review-sha256 requires --edits and --inheritance-review")
     if edits:
-        model = production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path)
+        model, legacy_base = production_editor_model(system, plan, grammar, trace, manuscript, manifest,
+                                                     review_path, legacy_review_sha)
         supplied = load(edits)
-        if isinstance(supplied, dict) and supplied.get("base") != model["base"]:
-            raise ValueError("Edit base does not match this deck; pass the same --inheritance-review used to make it, if any")
-        plan, boxes, _ = apply_edits(plan, model, supplied, set())
+        edit_model = model_for_edits(model, supplied, legacy_base)
+        plan, boxes, _ = apply_edits(plan, edit_model, supplied, set())
         if review_path:
             verify_inherited_layout(review_path, system, plan["pages"], boxes=boxes)
         effect = effective_edit_record(model, plan, boxes)
@@ -449,9 +461,10 @@ def main():
     try:
         manuscript = load(args.manuscript)
         check_manuscript(manuscript)
-        require(args.pack or not (args.html or args.pptx or args.edits or args.inheritance_review),
+        require(args.pack or not (args.html or args.pptx or args.edits or args.inheritance_review or args.legacy_review_sha256),
                 "--pack is required for artifacts, edits, or an inheritance review")
-        model, supplied, effect = (pack_model(args.pack, manuscript, args.edits, args.inheritance_review)
+        model, supplied, effect = (pack_model(args.pack, manuscript, args.edits, args.inheritance_review,
+                                              args.legacy_review_sha256)
                                    if args.pack else (None, None, None))
         report = report_copy(args, manuscript, model=model, html=args.html, pptx=args.pptx,
                              edits=supplied, effective_edits=effect)

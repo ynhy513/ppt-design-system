@@ -1,4 +1,4 @@
-"""Reproduce the second-round findings through the delivery entry points."""
+"""Exercise review regressions through the delivery entry points."""
 
 from contextlib import contextmanager
 from copy import deepcopy
@@ -49,7 +49,7 @@ def add_layer(pack, layer):
 @contextmanager
 def running_editor(args):
     command = [sys.executable, HERE / "serve_deck.py", args.pack, args.manuscript, "--port", "0"]
-    for name in ("original", "copy_map", "approval", "inheritance_review"):
+    for name in ("original", "copy_map", "approval", "inheritance_review", "edits", "legacy_review_sha256"):
         if value := getattr(args, name, None):
             command.extend(("--" + name.replace("_", "-"), value))
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
@@ -94,6 +94,69 @@ def test_copy_gate_rejects_transformed_clipped_and_unpainted_text(tmp_path, brow
     assert copy_cli(args, report, "--html", original).returncode == 0
     assert copy_cli(args, report, "--html", altered).returncode == 2
     assert diagnostic in report.read_text()
+
+
+def test_copy_gate_checks_each_slides_display_and_generated_text(tmp_path, browser):
+    args = request(tmp_path, verify_html=False)
+    success, deck, _ = produce(tmp_path, args, "base")
+    assert success
+    report = tmp_path / "check.json"
+    for filename in ("replay.html", "deck.html"):
+        original = (deck / filename).read_text()
+        for css, expected, diagnostic in [
+            ("", 0, None),
+            ("main{height:10px;overflow:hidden}", 2, "overflow clipping at main"),
+            ("article{height:10px!important;overflow:hidden}", 2, "overflow clipping at article"),
+            ("article{counter-reset:folio 41}.text span::after{counter-increment:folio;content:counter(folio)}",
+             2, "CSS generated content ::after: counter(folio)"),
+            ('.text span::after{content:" ADD 42"}', 2, "CSS generated content ::after"),
+            ('.text span::after{display:none;content:" ADD 42"}', 0, None),
+        ]:
+            altered = tmp_path / filename
+            altered.write_text(original.replace("<main>", f"<style>{css}</style><main>", 1))
+            result = copy_cli(args, report, "--html", altered)
+            assert result.returncode == expected, (filename, css, result.stderr, load(report))
+            if diagnostic:
+                assert diagnostic in load(report)["error"]
+
+
+def test_copy_fragments_preserve_source_boundaries_and_approval_null_is_explicit(tmp_path):
+    original, manuscript, mapping, report = (tmp_path / name for name in
+                                              ("original.txt", "manuscript.json", "copy-map.json", "result.json"))
+    args = request(tmp_path, original=original, manuscript=manuscript, copy_map=mapping)
+    content = load(EXAMPLE / "minimal-manuscript.json")
+    target = {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["left", "right"]}
+    for text, title, ranges, refs, status, diagnostic in [
+        ("原始标题", "原始标题", [(0, 2), (2, 4)], ["left", "right"], 0, None),
+        ("\n原始\t标题 ", "原始 标题", [(1, 3), (4, 6)], ["left", "right"], 0, None),
+        ("原始X标题", "原始标题", [(0, 2), (3, 5)], ["left", "right"], 2, "omit original characters"),
+        ("原始标题", "原始标题", [(0, 3), (2, 4)], ["left", "right"], 2, "overlap"),
+        ("标题标题", "标题标题", [(0, 2), (2, 4)], ["right", "left"], 1, "rewritten"),
+        ("原始标题", "原始 原始", [(0, 2), (2, 4)], ["left", "left"], 1, "omitted"),
+    ]:
+        original.write_text(text, encoding="utf-8")
+        content["chapters"][0]["fields"]["title"] = title
+        save_json(manuscript, content)
+        save_json(mapping, {"version": 1, "original_sha256": digest(original),
+                            "fragments": [{"id": key, "start": start, "end": end}
+                                          for key, (start, end) in zip(("left", "right"), ranges)],
+                            "targets": [{**target, "fragments": refs}]})
+        assert copy_cli(args, report).returncode == status
+        result = load(report)
+        if status == 2:
+            assert diagnostic in result["error"]
+        elif status == 1:
+            assert diagnostic in {entry["kind"] for entry in result["changes"]}
+        else:
+            assert result["changes"] == []
+    args = request(tmp_path)
+    for invalid in (None, [], "approved"):
+        path = tmp_path / "invalid-approval.json"
+        save_json(path, invalid)
+        assert copy_cli(args, report, "--approval", path).returncode == 2
+        assert load(report)["error"] == "Invalid approval record: expected an object"
+    assert copy_cli(args, report).returncode == 0
+    assert load(report)["approval"] == "not_required"
 
 
 def motif_fixture(tmp_path):
@@ -243,6 +306,78 @@ def test_standalone_requires_original_base_including_inheritance(tmp_path, brows
     plain = request(tmp_path)
     success, folder, _ = produce(tmp_path, plain, "plain")
     assert success and copy_cli(plain, report, "--edits", folder / "edits.json").returncode == 0
+
+
+def test_legacy_inherited_edits_replay_raw_approval_and_reject_wrong_provenance(tmp_path, browser):
+    # Files replayed with the archived 5493abc implementation. The saved raw approval is test data only.
+    fixtures = shutil.copytree(HERE / "test_fixtures" / "legacy_5493abc", tmp_path / "legacy")
+    shutil.copyfile(EXAMPLE / "minimal-pack" / "design-system.json", fixtures / "source-system.json")
+    historical_sha = "482716361f131c1be8720c32013a39c381d2fe93a7efdb9c36e47bea0772acc8"
+    args = request(tmp_path, inheritance_review=fixtures / "inheritance.json", copy_map=fixtures / "copy-map.json")
+    empty, edited = fixtures / "empty-edits.json", fixtures / "edited-input.json"
+    approval, report = fixtures / "approval-TEST-FIXTURE.json", tmp_path / "report.json"
+    review = ("--inheritance-review", args.inheritance_review)
+    provenance = (*review, "--legacy-review-sha256", historical_sha)
+    for patch in (empty, edited):
+        absent = copy_cli(args, report, "--edits", patch, *review)
+        assert absent.returncode == 2 and "--legacy-review-sha256" in absent.stderr
+    absent = copy_cli(args, report, "--edits", empty, "--legacy-review-sha256", historical_sha)
+    assert absent.returncode == 2 and "requires the original --inheritance-review" in absent.stderr
+    wrong = fixtures / "reformatted-review.json"
+    save_json(wrong, load(args.inheritance_review))  # Same derived receipt, different review bytes.
+    for wrong_review, wrong_hash in ((wrong, historical_sha), (args.inheritance_review, "f" * 64)):
+        result = copy_cli(args, report, "--edits", edited, "--inheritance-review", wrong_review,
+                          "--legacy-review-sha256", wrong_hash)
+        assert result.returncode == 2 and "independently recorded" in result.stderr
+    forged = fixtures / "forged-edits.json"
+    save_json(forged, {**load(empty), "base": "0" * 64})
+    result = copy_cli(args, report, "--edits", forged, *provenance)
+    assert result.returncode == 2 and "Legacy edit base does not match" in result.stderr
+    original_manuscript = args.manuscript
+    args.manuscript = fixtures / "changed-manuscript.json"
+    manuscript = load(original_manuscript)
+    manuscript["chapters"][0]["fields"]["title"] = "Different base text"
+    save_json(args.manuscript, manuscript)
+    assert "Legacy edit base does not match" in copy_cli(args, report, "--edits", empty, *provenance).stderr
+    args.manuscript = original_manuscript
+    assert copy_cli(args, report, "--edits", empty, *provenance).returncode == 0
+    assert load(report)["inputs"]["edits_sha256"] is None
+    assert copy_cli(args, report, "--edits", edited, *provenance, "--approval", approval).returncode == 0
+    assert load(report)["approval"] == "matched"
+    reformatted = fixtures / "edited-reserialized.json"
+    save_json(reformatted, load(edited))
+    assert copy_cli(args, report, "--edits", reformatted, *provenance, "--approval", approval).returncode == 1
+
+    success, current, _ = produce(tmp_path, args, "current")
+    assert success
+    current_patch = current / "edits.json"
+    assert copy_cli(args, report, "--edits", current_patch, *review).returncode == 0
+    assert copy_cli(args, report, "--edits", current_patch, *provenance).returncode == 2
+    modern_edit = {**load(edited), "base": load(current_patch)["base"]}
+    save_json(current_patch, modern_edit)
+    assert copy_cli(args, report, "--edits", current_patch, *review, "--approval", approval).returncode == 1
+    draft = load(report)
+    modern_approval = tmp_path / "approved-effective-TEST-FIXTURE.json"
+    save_json(modern_approval, {**load(approval), "inputs": draft["inputs"],
+                                "diff_sha256": draft["diff_sha256"]})
+    assert copy_cli(args, report, "--edits", current_patch, *review, "--approval", modern_approval).returncode == 0
+    assert copy_cli(args, report, "--edits", edited, *provenance, "--approval", modern_approval).returncode == 0
+
+    args.edits, args.approval, args.legacy_review_sha256 = edited, approval, historical_sha
+    success, deck, receipt = produce(tmp_path, args, "legacy-output")
+    assert success and receipt["delivery_status"] == "layout_checked"
+    assert (deck / "edits.json").read_bytes() == edited.read_bytes()
+    assert copy_cli(args, report, "--edits", deck / "edits.json", *provenance, "--approval", approval,
+                    "--html", deck / "deck.html", "--pptx", deck / "deck.pptx").returncode == 0
+    with running_editor(args) as (_, export, saved):
+        for note, status in (("Approved synthetic test text", "copy_checked"), ("New draft text", "draft"),
+                             ("Approved synthetic test text", "copy_checked")):
+            saved["pages"]["cover"]["slots"]["note"] = note
+            code, headers, artifact = export(json.dumps(saved, ensure_ascii=False))
+            assert code == 200, artifact
+            assert headers["X-Deck-Delivery-Status"] == status
+            assert note in [shape.text for shape in Presentation(BytesIO(artifact)).slides[0].shapes
+                            if shape.has_text_frame]
 
 
 def test_pack_checks_required_recipe_fields_and_equivalent_table_colors(tmp_path, data_pack):

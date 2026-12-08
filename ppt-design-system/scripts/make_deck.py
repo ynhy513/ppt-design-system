@@ -19,10 +19,10 @@ from jsonschema import ValidationError
 from PIL import Image
 
 from check_inherited_layout import effective_fonts, font_usage, verify_inherited_layout
-from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy
+from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy, valid_sha
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
-from design_replay import font_styles, omittable_layer_slots
+from design_replay import digest, font_styles, omittable_layer_slots
 from native_deck import write_pptx
 from data_layers import parse_data, config
 from check_style_selection import add_selection_arguments, production_preflight
@@ -120,7 +120,7 @@ def editor_model(system, plan, grammar, trace, manuscript):
     return result
 
 
-def production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path):
+def production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path, legacy_review_sha=None):
     model = editor_model(system, plan, grammar, trace, manuscript)
     stock_photos = {photo["file"]: photo["sha256"] for photo in manifest.get("stock_photos", [])}
     used_stock = {}
@@ -132,9 +132,44 @@ def production_editor_model(system, plan, grammar, trace, manuscript, manifest, 
                 used_stock[file] = stock_photos[file]
     if used_stock:
         model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
+    legacy_base = None
+    if legacy_review_sha is not None:
+        require(review_path, "--legacy-review-sha256 requires the original --inheritance-review")
+        require(valid_sha(legacy_review_sha), "Invalid --legacy-review-sha256: expected a SHA-256 digest")
+        require(digest(review_path) == legacy_review_sha,
+                "--inheritance-review does not match the independently recorded --legacy-review-sha256")
     if review_path:
         model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
-        model["base"] = sha256(snapshot([model["base"], model["inheritance"], load(review_path)]).encode()).hexdigest()
+        review = load(review_path)
+        if legacy_review_sha is not None:
+            require(digest(review_path) == legacy_review_sha, "Original inheritance review changed during verification")
+            # Recreate the 5493abc receipt: it recorded direct empty slots only.
+            receipt = deepcopy(model["inheritance"])
+            for name, result in receipt.items():
+                result.pop("empty_slots", None)
+                result.pop("empty_slot_reasons", None)
+                if name in review.get("extensions", {}):
+                    continue
+                for page in plan["pages"]:
+                    if page["pattern"] != name:
+                        continue
+                    empty = [layer["id"] for layer in system["patterns"][name]["layers"]
+                             if "slot" in layer and page["slots"].get(layer["slot"]) == ""]
+                    if empty:
+                        result.setdefault("empty_slots", {})[page["id"]] = empty
+            legacy_base = sha256(snapshot([model["base"], receipt]).encode()).hexdigest()
+        model["base"] = sha256(snapshot([model["base"], model["inheritance"], review]).encode()).hexdigest()
+    return model, legacy_base
+
+
+def model_for_edits(model, edits, legacy_base):
+    base = edits.get("base") if isinstance(edits, dict) else None
+    if legacy_base is not None:
+        require(base == legacy_base,
+                "Legacy edit base does not match the original design, manuscript, resources and inheritance review")
+        return {**model, "base": legacy_base}
+    require(base == model["base"], "Edit base does not match this deck; pass the same --inheritance-review used to "
+            "make it, if any. Old inherited edits also need independently recorded --legacy-review-sha256.")
     return model
 
 
@@ -253,7 +288,7 @@ def storyboard_text(model, plan, trace):
     return "\n".join(lines)
 
 
-def make(args, stage, *, export_token=None):
+def make(args, stage, *, export_token=None, initial_edits=None):
     # Check an incomplete declared style-only request before opening a pack or rendering.
     selection_report = production_preflight(args)
     if args.pack.is_dir():
@@ -277,17 +312,29 @@ def make(args, stage, *, export_token=None):
     if plan is None:
         return False
     review_path = getattr(args, "inheritance_review", None)
+    legacy_review_sha = getattr(args, "legacy_review_sha256", None)
+    require(legacy_review_sha is None or args.edits, "--legacy-review-sha256 requires --edits and --inheritance-review")
     native_fonts, affected_fonts = {}, {}
     if review_path:
         system, native_fonts, affected_fonts = effective_fonts(system, review_path)
-    model = production_editor_model(system, plan, grammar, trace, manuscript, load(pack / MANIFEST), review_path)
+    model, legacy_base = production_editor_model(system, plan, grammar, trace, manuscript, load(pack / MANIFEST),
+                                                 review_path, legacy_review_sha)
     edits = load(args.edits) if args.edits else empty_edits(model)
+    edit_model = model_for_edits(model, edits, legacy_base)
     originals = set()
     if args.source:
         check_source(system, args.source)
         if system["source"]["kind"] == "pptx":
             originals = source_media(args.source)
-    adjusted, boxes, replacements = apply_edits(plan, model, edits, originals)
+    adjusted, boxes, replacements = apply_edits(plan, edit_model, edits, originals)
+    effect = effective_edit_record(model, adjusted, boxes)
+    if legacy_base is not None and initial_edits:
+        initial = load(initial_edits)
+        initial_plan, initial_boxes, _ = apply_edits(plan, edit_model, initial, originals)
+        if effective_edit_record(model, initial_plan, initial_boxes) == effect:
+            # Preserve the approved legacy wire bytes when a browser round trip leaves the effect unchanged.
+            edits = initial
+            args = argparse.Namespace(**{**vars(args), "edits": initial_edits})
     pages = check_plan(adjusted, system, check_system(system))
     substitutions = font_usage(system, pages, native_fonts, affected_fonts) if affected_fonts else []
     if review_path:
@@ -313,17 +360,24 @@ def make(args, stage, *, export_token=None):
     fonts = font_styles(pack / "assets")
     base = render(system, plan["pages"], edit_draw, asset, fonts=fonts)
     replay = render(system, pages, draw, asset, boxes, fonts=fonts)
-    (stage / "deck.html").write_text(editable_html(base, model, edits, export_token), encoding="utf-8")
+    (stage / "deck.html").write_text(editable_html(base, edit_model, edits, export_token), encoding="utf-8")
     (stage / "replay.html").write_text(replay, encoding="utf-8")
     (stage / "storyboard.md").write_text(storyboard_text(model, adjusted, trace), encoding="utf-8")
     save_json(stage / "storyboard.json", plan)
-    save_json(stage / "edits.json", edits)
+    copy_args = args
+    if args.edits:
+        edit_bytes = args.edits.read_bytes()
+        require(json.loads(edit_bytes) == edits, "Edit file changed during verification")
+        (stage / "edits.json").write_bytes(edit_bytes)
+        copy_args = argparse.Namespace(**{**vars(args), "edits": stage / "edits.json"})
+    else:
+        save_json(stage / "edits.json", edits)
     pptx = None if args.html_only else stage / "deck.pptx"
     if pptx:
         write_pptx(system, pages, boxes, asset, pptx, native_fonts=native_fonts)
-    copy_report = report_copy(args, manuscript, model=(system, pages, grammar, trace),
+    copy_report = report_copy(copy_args, manuscript, model=(system, pages, grammar, trace),
                               html=[stage / "deck.html", stage / "replay.html"], pptx=pptx, edits=edits,
-                              effective_edits=effective_edit_record(model, adjusted, boxes))
+                              effective_edits=effect)
     save_json(stage / "copy-report.json", copy_report)
     types = {token.split(".", 1)[1] for page in pages
              for token in used_tokens(system["patterns"][page["pattern"]]["layers"], system)
@@ -332,7 +386,7 @@ def make(args, stage, *, export_token=None):
                       "pptx_bold": system["tokens"]["type"][name]["weight"] >= 600,
                       "reason": "Native PPTX uses regular/bold flags; exact CSS weight needs target-font verification."}
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
-    report = {"pages": len(pages), "base": model["base"],
+    report = {"pages": len(pages), "base": edit_model["base"],
               "delivery_status": "draft",
               "copy_verification": {"status": copy_report["status"], "report": "copy-report.json"},
               "html_layout_verification": {"status": "pending", "scope": "Generated draft; browser verification has not run."},

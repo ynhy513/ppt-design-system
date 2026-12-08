@@ -68,7 +68,6 @@ async function checkRenderedFonts(page, substitutions = []) {
       text: node.textContent, declared: getComputedStyle(node).fontFamily,
     })));
     const eastAsian = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
-    const eastAsianFamily = /^(PingFang|Microsoft YaHei|Noto Sans CJK|Noto Serif CJK|Songti|STSong|Hiragino|SimHei|SimSun)/iu;
     const scripts = text => ({
       east: (text.match(eastAsian) || []).join(''),
       other: (text.replace(eastAsian, '').match(/[\p{Letter}\p{Number}]/gu) || []).join(''),
@@ -116,10 +115,10 @@ async function checkRenderedFonts(page, substitutions = []) {
       const [primary] = families;
       if (!row.text.trim()) continue;
       // A loaded @font-face alias can differ from the font binary's internal family name.
-      const rendered = (family, fonts = actual) => (loadedFaces.some(name => normalize(name) === normalize(family)) &&
-        fonts.some(font => font.isCustomFont && font.glyphCount > 0)) ||
-        fonts.some(font => font.glyphCount > 0 && [font.familyName, font.postScriptName].some(
-          name => normalize(name) === normalize(family)));
+      const matches = (family, font) => font.glyphCount > 0 && (
+        [font.familyName, font.postScriptName].some(name => normalize(name) === normalize(family)) ||
+        font.isCustomFont && loadedFaces.some(name => normalize(name) === normalize(family)));
+      const rendered = (family, faces = actual) => faces.some(font => matches(family, font));
       const address = [row.group, row.layer].filter(Boolean);
       const layerSubstitutions = substitutions.filter(entry => entry.page === row.page &&
           entry.layers.join('/') === address.join('/'));
@@ -130,25 +129,29 @@ async function checkRenderedFonts(page, substitutions = []) {
         (actualFaces.length === 1 ? actualFaces : [])) || [actual, actual];
       const {east, other} = scripts(row.text);
       const actualNames = faces => faces.map(font => font.familyName).join(', ') || 'none';
-      if (other && !generic.has(primary.toLowerCase()) && !rendered(primary, otherFonts))
+      const genericPrimary = generic.has(primary.toLowerCase());
+      if (other && !genericPrimary && !rendered(primary, otherFonts))
         issues.push(`${row.page}/${row.layer}: declared primary font ${primary} was not rendered; actual ${actualNames(otherFonts)}`);
-      if (east && !generic.has(primary.toLowerCase())) {
-        const genericIndex = families.findIndex(family => generic.has(family.toLowerCase()));
-        const explicit = genericIndex < 0 ? families : families.slice(0, genericIndex);
-        const role = layerSubstitutions.find(entry => normalize(entry.east_asian) === normalize(entry.to))?.to ||
-          explicit.find(family => eastAsianFamily.test(family));
-        const accepted = role ? [role] : explicit;
-        if (!accepted.some(family => rendered(family, eastFonts)))
-          issues.push(`${row.page}/${address.join('/')}: declared CJK font ${accepted.join(' / ')} was not rendered; actual ${actualNames(eastFonts)}`);
+      // Chromium has already applied CSS family order. Any concrete family before the first generic may
+      // supply glyphs. A later family name cannot disqualify glyphs painted by the first one.
+      const genericIndex = families.findIndex(family => generic.has(family.toLowerCase()));
+      const explicit = genericIndex < 0 ? families : families.slice(0, genericIndex);
+      const unlisted = faces => faces.filter(face => face.glyphCount > 0 &&
+        !explicit.some(family => matches(family, face)));
+      const eastUnverified = east && !genericPrimary &&
+        (!eastFonts.some(face => face.glyphCount > 0) || unlisted(eastFonts).length || unlisted(actual).length);
+      if (eastUnverified) {
+        issues.push(`${row.page}/${address.join('/')}: declared CJK font stack ${explicit.join(' / ')} did not account for all rendered glyphs; actual ${actualNames(actual)}`);
       }
       for (const entry of layerSubstitutions) {
-        const missing = east && normalize(entry.east_asian) === normalize(entry.to) && !rendered(entry.to, eastFonts) ||
-          other && normalize(primary) === normalize(entry.to) && !rendered(entry.to, otherFonts);
+        const missing = eastUnverified ||
+          other && normalize(primary) === normalize(entry.to) &&
+          (!rendered(entry.to, otherFonts) || unlisted(otherFonts).length || unlisted(actual).length);
         const status = missing ? 'missing' : rendered(entry.to) ? 'rendered' : 'not_exercised';
         checks.push({from: entry.from, to: entry.to, status,
           ...(mixed[i] ? {east_asian_actual: eastFonts, other_actual: otherFonts} : {})});
         if (status === 'missing')
-          issues.push(`${row.page}/${address.join('/')}: replacement font ${entry.to} was not rendered; actual ${actual.map(f => f.familyName).join(', ') || 'none'}`);
+          issues.push(`${row.page}/${address.join('/')}: replacement font ${entry.to} did not account for all rendered glyphs; actual ${actualNames(actual)}`);
       }
     }
   } finally {

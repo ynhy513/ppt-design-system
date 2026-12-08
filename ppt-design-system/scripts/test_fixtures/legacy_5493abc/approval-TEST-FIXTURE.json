@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "decision": "approved",
+  "approved_by": "Synthetic regression fixture",
+  "approved_at": "2026-01-01T00:00:00Z",
+  "evidence": "Test fixture only. No genuine user approval.",
+  "inputs": {
+    "original_sha256": "619c95929a4228f20be8558950c64584e9d781cc50d9701fec221f9579018341",
+    "manuscript_sha256": "e13556c0ff8504571169904d2b1bda1a03255fc86eac42ca52720c00fa4e864c",
+    "copy_map_sha256": "b2c1e8203cee3209f9ef6207305584030eb90fc3265194fa19becddc5ddbcfa4",
+    "edits_sha256": "93423a70ed2f19cbedb0b1b6945644d07af4977834240d16c708ed02e25b39d4"
+  },
+  "diff_sha256": "3bcf5d802fa3c694242c8b137e086fe222ad6b7654e209b0b798186752a27732",
+  "approved_change_ids": [
+    "2769a1bd59ff85ef02266ab12f560145abcf63639446e5790c84b6fb423c7828"
+  ]
+}
