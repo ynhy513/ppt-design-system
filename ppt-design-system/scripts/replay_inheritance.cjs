@@ -49,7 +49,7 @@ async function checkRenderedInheritance(pages, inheritance) {
   return pages.evaluateAll(reviewRenderedInheritance, inheritance);
 }
 
-async function checkRenderedFonts(page) {
+async function checkRenderedFonts(page, substitutions = []) {
   // FontFaceSet.check and computed font-family do not identify the font that drew the glyphs.
   const cdp = await page.context().newCDPSession(page);
   const fonts = [], issues = [];
@@ -64,22 +64,73 @@ async function checkRenderedFonts(page) {
     const {nodeIds} = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector});
     const declarations = await page.locator(selector).evaluateAll(nodes => nodes.map(node => ({
       page: node.closest('article').id, layer: node.closest('[data-layer]')?.dataset.layer || '<unmapped>',
+      group: node.closest('.motif')?.dataset.layer,
       text: node.textContent, declared: getComputedStyle(node).fontFamily,
     })));
+    const eastAsian = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+    const mixed = {};
+    if (substitutions.length) {
+      const indexes = declarations.flatMap((row, index) =>
+        substitutions.some(entry => entry.page === row.page &&
+          entry.layers.join('/') === [row.group, row.layer].filter(Boolean).join('/')) &&
+        row.text.match(eastAsian) && /[\p{Letter}\p{Number}]/u.test(row.text.replace(eastAsian, '')) ? [index] : []);
+      if (indexes.length) {
+        await page.locator(selector).evaluateAll((nodes, indexes) => {
+          const container = document.createElement('div');
+          container.id = 'replay-font-probes';
+          container.style.cssText = 'position:absolute;left:-10000px;top:0;pointer-events:none';
+          const east = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
+          for (const index of indexes) {
+            const source = nodes[index], style = getComputedStyle(source);
+            for (const value of [source.textContent.match(east).join(''), source.textContent.replace(east, '')]) {
+              const probe = container.appendChild(document.createElement('span'));
+              for (const key of ['fontFamily', 'fontSize', 'fontStyle', 'fontWeight']) probe.style[key] = style[key];
+              probe.textContent = value;
+            }
+          }
+          document.body.append(container);
+        }, indexes);
+        try {
+          const probes = await cdp.send('DOM.querySelectorAll', {nodeId: root.nodeId, selector: '#replay-font-probes > span'});
+          for (let i = 0; i < indexes.length; i++) {
+            mixed[indexes[i]] = await Promise.all(probes.nodeIds.slice(i * 2, i * 2 + 2).map(async nodeId =>
+              (await cdp.send('CSS.getPlatformFontsForNode', {nodeId})).fonts));
+          }
+        } finally {
+          await page.locator('#replay-font-probes').evaluate(element => element.remove());
+        }
+      }
+    }
     const loadedFaces = await page.evaluate(() => [...document.fonts].filter(face => face.status === 'loaded')
       .map(face => face.family.replace(/^["']|["']$/g, '')));
     for (let i = 0; i < nodeIds.length; i++) {
       const row = declarations[i];
       const {fonts: actual} = await cdp.send('CSS.getPlatformFontsForNode', {nodeId: nodeIds[i]});
-      fonts.push({...row, actual});
+      const checks = [];
+      fonts.push({...row, actual, substitutions: checks});
       const primary = row.declared.split(',')[0].trim().replace(/^["']|["']$/g, '');
-      if (!/[A-Za-z]/u.test(row.text) || generic.has(primary.toLowerCase())) continue;
+      if (!row.text.trim()) continue;
       // A loaded @font-face alias can differ from the font binary's internal family name.
-      const customAlias = loadedFaces.some(name => normalize(name) === normalize(primary)) &&
-        actual.some(font => font.isCustomFont && font.glyphCount > 0);
-      if (!customAlias && !actual.some(font => font.glyphCount > 0 && [font.familyName, font.postScriptName].some(
-        name => normalize(name) === normalize(primary)))) {
+      const rendered = (family, fonts = actual) => (loadedFaces.some(name => normalize(name) === normalize(family)) &&
+        fonts.some(font => font.isCustomFont && font.glyphCount > 0)) ||
+        fonts.some(font => font.glyphCount > 0 && [font.familyName, font.postScriptName].some(
+          name => normalize(name) === normalize(family)));
+      if (/[A-Za-z]/u.test(row.text) && !generic.has(primary.toLowerCase()) && !rendered(primary)) {
         issues.push(`${row.page}/${row.layer}: declared primary font ${primary} was not rendered; actual ${actual.map(f => f.familyName).join(', ') || 'none'}`);
+      }
+      const address = [row.group, row.layer].filter(Boolean);
+      for (const entry of substitutions.filter(entry => entry.page === row.page &&
+          entry.layers.join('/') === address.join('/'))) {
+        const east = row.text.match(eastAsian) && normalize(entry.east_asian) === normalize(entry.to);
+        const other = /[\p{Letter}\p{Number}]/u.test(row.text.replace(eastAsian, '')) &&
+          normalize(primary) === normalize(entry.to);
+        const [eastFonts, otherFonts] = mixed[i] || [actual, actual];
+        const missing = east && !rendered(entry.to, eastFonts) || other && !rendered(entry.to, otherFonts);
+        const status = missing ? 'missing' : rendered(entry.to) ? 'rendered' : 'not_exercised';
+        checks.push({from: entry.from, to: entry.to, status,
+          ...(mixed[i] ? {east_asian_actual: eastFonts, other_actual: otherFonts} : {})});
+        if (status === 'missing')
+          issues.push(`${row.page}/${address.join('/')}: replacement font ${entry.to} was not rendered; actual ${actual.map(f => f.familyName).join(', ') || 'none'}`);
       }
     }
   } finally {

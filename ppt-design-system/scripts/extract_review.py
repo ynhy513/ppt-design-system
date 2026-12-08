@@ -299,6 +299,32 @@ def coverage_markdown(report):
                       table(("章节", "内容关系", "字段与项数", "状态", "原包结果", "本轮依据", "来源证据"), rows), ""])
 
 
+def scaffold(scan, out):
+    catalog_path = scan / "element-catalog.json"
+    manifest_path = scan / "assets/assets-manifest.json"
+    catalog, manifest = load(catalog_path), load(manifest_path)
+    fingerprint = catalog["source_sha256"]
+    kind, pages = catalog["source_kind"], catalog["pages"]
+    require(type(pages) is int and pages >= 1 and kind in {"pptx", "pdf", "image"}
+            and isinstance(fingerprint, str) and len(fingerprint) == 64
+            and all(char in "0123456789abcdef" for char in fingerprint)
+            and manifest["source_sha256"] == fingerprint and catalog["version"] == manifest["version"] == 1,
+            "Scan catalog and asset manifest must identify the same source")
+    save_json(out / "design-system.draft.json", {
+        "version": 1, "source": {"kind": kind, "sha256": fingerprint, "pages": pages},
+        "families": {}, "evidence": {}, "rules": {}, "tokens": {}, "token_rules": {}, "motifs": {}, "patterns": {},
+    })
+    save_json(out / "style-grammar.draft.json", {
+        "version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {},
+    })
+    save_json(out / "scaffold-report.json", {
+        "status": "draft", "source_sha256": fingerprint,
+        "scan_inputs_sha256": {"element-catalog.json": digest(catalog_path), MANIFEST: digest(manifest_path)},
+        "pending": ["primary_family", "families", "evidence", "rules", "tokens", "token_rules",
+                    "patterns", "elements", "recipes"],
+    })
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -310,18 +336,26 @@ def main():
     assess.add_argument("--pack", type=Path, required=True, help="Reviewed design pack directory or ZIP")
     assess.add_argument("--baseline", type=Path, help="Optional baseline pack for before/after comparison")
     assess.add_argument("--review", type=Path, help="Optional source-backed manual gap decisions")
+    draft = subcommands.add_parser("scaffold", help="Write a source-bound skeleton for human review")
+    draft.add_argument("scan", type=Path, help="Output directory of the scan command")
+    draft.add_argument("--out", type=Path, required=True, help="New skeleton directory")
     for command in (scan, assess):
         command.add_argument("--out", type=Path, required=True, help="New report directory")
         command.add_argument("--probe", type=Path, default=DEFAULT_PROBE, help="Neutral semantic manuscript")
     args = parser.parse_args()
     try:
-        probe = load(args.probe)
-        check_manuscript(probe)
         require(not args.out.exists() and not args.out.is_symlink(), f"Output already exists: {args.out}")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.out.parent) as temporary:
             out = Path(temporary) / "result"
             out.mkdir()
+            if args.command == "scaffold":
+                scaffold(args.scan, out)
+                out.rename(args.out)
+                print(f"Scaffold written to {args.out}")
+                return
+            probe = load(args.probe)
+            check_manuscript(probe)
             if args.command == "scan":
                 context = load(args.image_context) if args.image_context else None
                 catalog, manifest = scan_source(args.source, out, image_context=context,

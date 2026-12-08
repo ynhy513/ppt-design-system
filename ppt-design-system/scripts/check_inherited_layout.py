@@ -4,8 +4,90 @@ import argparse
 from copy import deepcopy
 from math import isfinite
 from pathlib import Path
+import re
 
-from design_replay import TOKEN_GROUPS, load, require, used_tokens
+from design_replay import TOKEN_GROUPS, load, page_layers, require, used_tokens
+from native_format import font_roles
+
+
+def font_substitutions(record):
+    entries = record.get("font_substitution", {})
+    require(isinstance(entries, dict), "font_substitution must map font families to replacements")
+    substitutions = {}
+    for name, entry in entries.items():
+        require(isinstance(entry, dict) and entry.keys() == {"to", "reason"}
+                and all(isinstance(value, str) and re.fullmatch(r"[\w _-]{1,150}", value)
+                        and value == value.strip() and value for value in (name, entry["to"]))
+                and isinstance(entry["reason"], str) and entry["reason"].strip()
+                and name.casefold() != entry["to"].casefold(),
+                "Each font substitution needs distinct single-family names and a reason")
+        key = name.casefold()
+        require(key not in substitutions, f"Duplicate font substitution: {name}")
+        require(entry["to"].casefold() not in {"serif", "sans-serif", "monospace", "system-ui", "cursive",
+                                               "fantasy", "ui-serif", "ui-sans-serif", "ui-monospace",
+                                               "ui-rounded", "math", "emoji", "fangsong"},
+                f"Font substitution must name an installed or embedded font family: {entry['to']}")
+        substitutions[key] = {**entry, "from": name}
+    return substitutions
+
+
+def replace_family(family, substitutions):
+    return substitutions.get(family.casefold(), {}).get("to", family)
+
+
+def replace_stack(stack, substitutions):
+    names = [name.strip() for name in stack.split(",")]
+    replaced = [replace_family(name, substitutions) for name in names]
+    return stack if names == replaced else ", ".join(replaced)
+
+
+def effective_fonts(system, review_path):
+    record = load(review_path)
+    substitutions = font_substitutions(record)
+    if not substitutions:
+        return system, {}, {}
+    source = load(review_path.parent / record["source_system"])
+    effective = deepcopy(system)
+    native_fonts, affected = {}, {}
+    source_fonts = {key: style["font"] for key, style in source["tokens"]["type"].items()}
+    for name, review in record["reviews"].items():
+        before = {layer["id"]: layer for layer in source["patterns"][review["source_pattern"]]["layers"]}
+        after = {layer["id"]: layer for layer in system["patterns"][name]["layers"]}
+        for reference, binding in review["layers"].items():
+            old = before[reference].get("type")
+            new = after.get(binding.get("target", reference), {}).get("type")
+            if old and new:
+                source_fonts[new] = source["tokens"]["type"][old]["font"]
+    for name, style in effective["tokens"]["type"].items():
+        before = style["font"]
+        source_stack = source_fonts.get(name, before)
+        source_after = replace_stack(source_stack, substitutions)
+        if source_after == before and source_after != source_stack:
+            before = source_stack
+        after = replace_stack(before, substitutions)
+        if after == before:
+            continue
+        roles = font_roles(before)
+        native_fonts[name] = tuple(replace_family(family, substitutions) for family in roles)
+        style["font"] = after
+        affected[name] = [entry for family, entry in substitutions.items()
+                          if family in {part.strip().casefold() for part in before.split(",")}]
+    return effective, native_fonts, affected
+
+
+def font_usage(system, pages, native_fonts, affected):
+    rows = []
+    for page in pages:
+        pattern = page["pattern"]
+        for layer, layers, slot in page_layers(system, page):
+            token = layer.get("type")
+            if token not in affected or slot and page["slots"][slot] == "":
+                continue
+            latin, east_asian = native_fonts[token]
+            for entry in affected[token]:
+                rows.append({**entry, "page": page["id"], "pattern": pattern, "layers": list(layers),
+                             "token": token, "latin": latin, "east_asian": east_asian})
+    return rows
 
 
 def background_color(system, pattern):
@@ -17,10 +99,11 @@ def check_inherited_layout(source, production, review):
     original = {layer["id"]: layer for layer in source["patterns"][review["source_pattern"]]["layers"]}
     revised = {layer["id"]: layer for layer in production["patterns"][review["production_pattern"]]["layers"]}
     errors = []
+    substitutions = font_substitutions(review)
     if review.get("background"):
         before = background_color(source, review["source_pattern"])
         after = background_color(production, review["production_pattern"])
-        if before.lower() != after.lower():
+        if before[:7].lower() != after[:7].lower():
             errors.append(f"background {before} → {after}")
         original_pattern = source["patterns"][review["source_pattern"]]
         revised_pattern = production["patterns"][review["production_pattern"]]
@@ -48,6 +131,8 @@ def check_inherited_layout(source, production, review):
         if before["kind"] == after["kind"] == "text":
             if before.get("vertical_align", "middle") != after.get("vertical_align", "middle"):
                 errors.append(f"{identifier} → {target}: vertical_align changed")
+        if before["kind"] == after["kind"] == "box" and before.get("shape", "rect") != after.get("shape", "rect"):
+            errors.append(f"{identifier} → {target}: shape changed")
         if before["kind"] == after["kind"] and before["kind"] in {"text", "chart", "table"}:
             expected = source["tokens"]["type"][before["type"]]
             if "size" in binding:
@@ -55,8 +140,13 @@ def check_inherited_layout(source, production, review):
                 expected = {**expected, "size": binding["size"]}
             actual = production["tokens"]["type"][after["type"]]
             for key in ("font", "size", "weight", "leading"):
-                if expected[key] != actual[key]:
-                    errors.append(f"{identifier} → {target}: {key} {expected[key]} → {actual[key]}")
+                wanted = replace_stack(expected[key], substitutions) if key == "font" else expected[key]
+                observed = actual[key]
+                if key == "font":
+                    observed = ", ".join(name.strip() for name in observed.split(","))
+                    wanted = ", ".join(name.strip() for name in wanted.split(","))
+                if wanted != observed:
+                    errors.append(f"{identifier} → {target}: {key} {wanted} → {observed}")
             if expected.get("italic", False) != actual.get("italic", False):
                 errors.append(f"{identifier} → {target}: italic changed")
             if expected.get("tracking", 0) != actual.get("tracking", 0):
@@ -78,6 +168,8 @@ def check_inherited_layout(source, production, review):
                     errors.append(f"{identifier}: {field} changed")
         if before["kind"] == after["kind"] and before["kind"] in {"box", "image", "line", "curve"}:
             for field in ("fill", "stroke", "radius", "weight"):
+                if field == "radius" and before.get("shape") == after.get("shape") == "ellipse":
+                    continue
                 group = TOKEN_GROUPS[field]
                 old_value = source["tokens"][group].get(before.get(field))
                 new_value = production["tokens"][group].get(after.get(field))
@@ -102,7 +194,10 @@ def check_inherited_layout(source, production, review):
             else:
                 for token in sorted(set(used_tokens([before], source))):
                     group, name = token.split(".", 1)
-                    if source["tokens"][group][name] != production["tokens"][group][name]:
+                    original_value = source["tokens"][group][name]
+                    if group == "type":
+                        original_value = {**original_value, "font": replace_stack(original_value["font"], substitutions)}
+                    if original_value != production["tokens"][group][name]:
                         errors.append(f"{identifier} → {target}: motif token {token} changed")
     return errors
 
@@ -125,7 +220,7 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
             require(reason, f"{name}: give the reason for the new composition")
             results[name] = {"extension": reason}
             continue
-        review = dict(reviews[name], production_pattern=name)
+        review = dict(reviews[name], production_pattern=name, font_substitution=record.get("font_substitution", {}))
         issues = check_inherited_layout(source, production, review)
         require(not issues, f"{name}: " + "\n".join(issues))
         bindings = deepcopy(review["layers"])
@@ -192,6 +287,12 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
         require(used, f"Visual requirement {identifier}: no use in the actual deck")
     for page in pages:
         pattern = page["pattern"]
+        if pattern in extensions:
+            continue
+        empty = [layer["id"] for layer in production["patterns"][pattern]["layers"]
+                 if "slot" in layer and page["slots"].get(layer["slot"]) == ""]
+        if empty:
+            results[pattern].setdefault("empty_slots", {})[page["id"]] = empty
         edited_boxes = (boxes or {}).get(page["id"], {})
         for name, binding in results[pattern].get("layers", {}).items():
             target = binding.get("target", name)
@@ -207,6 +308,8 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
             require(type(expected) is int and expected >= 1 and layer["kind"] == "text",
                     f"{name}: lines must be a positive count on a text layer")
             value = page["slots"][layer["slot"]] if "slot" in layer else layer["value"]
+            if "slot" in layer and value == "":
+                continue
             rows = value.split("\n")
             require(len(rows) == expected and all(row.strip() for row in rows),
                     f"{page['id']}/{name}: expected {expected} explicit non-empty text lines")

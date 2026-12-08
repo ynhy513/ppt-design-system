@@ -174,10 +174,10 @@ def test_partial_coverage_still_validates_matched_slots(design_system):
                                          "objects": ["p1-text"], "tokens": ["type"],
                                          "relations": ["comparison"], "use": "Title"}}}
     chapter = {"id": "comparison", "relation": "comparison", "intent": "Compare",
-               "fields": {"title": ""}, "items": []}
+               "fields": {"title": "a" * 15 + "\u0001"}, "items": []}
     probe = {"version": 1, "chapters": [chapter, {**chapter, "id": "other", "relation": "other"}]}
-    with pytest.raises(ValueError, match="Invalid slot title"):
-        compile_story(design_system, catalog, grammar, probe)
+    plan, report = compile_story(design_system, catalog, grammar, probe)
+    assert plan is None and len(report["extensions_needed"]) == 2
     chapter["fields"]["title"] = "Compare"
     plan, report = compile_story(design_system, catalog, grammar, probe)
     assert plan is None

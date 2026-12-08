@@ -61,14 +61,14 @@
     "tokens": {
       "type": "object", "additionalProperties": false, "required": ["colors", "type", "radii", "strokes"],
       "properties": {
-        "colors": {"type": "object", "minProperties": 2, "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}},
+        "colors": {"type": "object", "minProperties": 2, "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"}},
         "type": {
           "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
           "additionalProperties": {
             "type": "object", "additionalProperties": false, "required": ["font", "size", "weight", "leading"],
             "properties": {
               "font": {"type": "string", "pattern": "^[\\w ,_-]+$", "maxLength": 150},
-              "size": {"type": "number", "minimum": 1, "maximum": 18},
+              "size": {"type": "number", "minimum": 0.6, "maximum": 18},
               "weight": {"type": "integer", "minimum": 100, "maximum": 900},
               "tracking": {"type": "number", "minimum": -0.1, "maximum": 0.5},
                 "italic": {"type": "boolean"},
@@ -159,7 +159,9 @@
           "underline_slot": {"$ref": "#/$defs/id"},
           "asset": {"$ref": "#/$defs/id"},
           "fill": {"$ref": "#/$defs/id"}, "ink": {"$ref": "#/$defs/id"}, "type": {"$ref": "#/$defs/id"},
-          "radius": {"$ref": "#/$defs/id"}, "stroke": {"$ref": "#/$defs/id"}, "weight": {"$ref": "#/$defs/id"},
+          "radius": {"$ref": "#/$defs/id"},
+          "shape": {"enum": ["rect", "ellipse"], "default": "rect"},
+          "stroke": {"$ref": "#/$defs/id"}, "weight": {"$ref": "#/$defs/id"},
           "align": {"enum": ["left", "center", "right"]},
           "vertical_align": {"enum": ["top", "middle", "bottom"]},
           "points": {"type": "array", "minItems": 2, "maxItems": 30, "items": {"$ref": "#/$defs/point"}},
@@ -169,7 +171,9 @@
           "motif": {"$ref": "#/$defs/id"},
           "bindings": {"type": "object", "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"$ref": "#/$defs/id"}},
           "paint": {"type": "object", "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {"$ref": "#/$defs/id"}}
-        }
+        },
+        "if": {"required": ["shape"]},
+        "then": {"properties": {"kind": {"const": "box"}}}
       }
     }
   }

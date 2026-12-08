@@ -101,12 +101,12 @@ test('actual fonts reject a missing primary, allow installed families and record
   try {
     const page = await browser.newPage({offline: true});
     const setFont = family => page.setContent(`<main><article id="p1"><div class="text" data-layer="title"
-      style="font:24px ${family}"><span>A real font probe</span></div></article></main>`);
+      style='font:24px ${family}'><span>A real font probe</span></div></article></main>`);
     await setFont('DefinitelyMissingTrialFont, serif');
     let result = await checkRenderedFonts(page);
     assert.match(result.issues[0], /declared primary font DefinitelyMissingTrialFont was not rendered/);
-    const actual = result.fonts[0].actual[0].familyName;
-    await setFont(JSON.stringify(actual));
+    const installed = process.env.REPLAY_TEST_FAMILY || (process.platform === 'darwin' ? 'Arial' : 'Liberation Sans');
+    await setFont(JSON.stringify(installed));
     result = await checkRenderedFonts(page);
     assert.deepEqual(result.issues, []);
     await setFont('monospace');

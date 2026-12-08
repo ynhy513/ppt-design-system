@@ -16,6 +16,7 @@ from zipfile import BadZipFile
 from jsonschema import ValidationError
 from PIL import Image
 
+from check_manuscript_copy import add_arguments as add_copy_arguments
 from make_deck import make, require
 
 
@@ -39,12 +40,14 @@ def serve(args):
         editor = (stage / "deck.html").read_bytes()
 
     class EditorRequest(BaseHTTPRequestHandler):
-        def respond(self, status, data, mime, filename=None):
+        def respond(self, status, data, mime, filename=None, delivery=None):
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if delivery:
+                self.send_header("X-Deck-Delivery-Status", delivery)
             if filename:
                 self.send_header("Content-Disposition", "attachment; filename=\"deck." + filename
                                  + "\"; filename*=UTF-8''" + quote(f"{name}.{filename}", safe=""))
@@ -96,7 +99,15 @@ def serve(args):
                     stage = folder / "export"
                     stage.mkdir()
                     request_args = argparse.Namespace(**{**vars(args), "edits": edits, "html_only": extension == "pdf"})
-                    require(make(request_args, stage), "文稿含未匹配页面，请先审阅制作报告。")
+                    if not make(request_args, stage):
+                        report_file = stage / "make-report.json"
+                        if report_file.exists():
+                            report = json.loads(report_file.read_text(encoding="utf-8"))
+                            if report["copy_verification"]["status"] == "rejected":
+                                raise ValueError("导出文案检查未通过，请核对原文、文案映射和本次编辑。")
+                            raise ValueError("导出字体声明未通过，请核对字体替换记录。")
+                        raise ValueError("文稿含未匹配页面，请先审阅制作报告。")
+                    copy_status = json.loads((stage / "copy-report.json").read_text(encoding="utf-8"))["status"]
                     result = stage / f"deck.{extension}"
                     if extension == "pptx":
                         subprocess.run([args.node, str(Path(__file__).with_name("audit_replay.cjs")),
@@ -128,7 +139,8 @@ def serve(args):
                     message = "此稿含原生 PPTX 暂不支持的曲线，可以导出 PDF。"
                 self.error(422, message)
                 return
-            self.respond(200, exported, mime, extension)
+            delivery = "copy_checked" if extension == "pptx" and copy_status == "passed" else "draft"
+            self.respond(200, exported, mime, extension, delivery)
 
     with ThreadingHTTPServer(("127.0.0.1", args.port), EditorRequest) as server:
         print(f"打开编辑稿  http://127.0.0.1:{server.server_port}/", flush=True)
@@ -139,6 +151,7 @@ def main():
     from check_style_selection import add_selection_arguments
     parser = argparse.ArgumentParser(description=__doc__)
     add_selection_arguments(parser)
+    add_copy_arguments(parser)
     parser.add_argument("pack", type=Path, help="Reviewed design pack directory or ZIP")
     parser.add_argument("manuscript", type=Path, help="Confirmed semantic manuscript")
     parser.add_argument("--assets", type=Path, help="Replaceable content assets")

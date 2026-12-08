@@ -56,7 +56,7 @@
       && Math.min(box[2], box[3]) >= .5 && box[0] + box[2] <= 100.001 && box[1] + box[3] <= 100.001;
   }
   function goodText(text, entry) {
-    return typeof text === 'string' && text.trim() && [...text].length <= entry.limit
+    return typeof text === 'string' && (text === '' || text.trim()) && [...text].length <= entry.limit
       && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(text);
   }
   function goodImage(url) {
@@ -64,6 +64,7 @@
       && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url);
   }
   function goodData(value, entry, box) {
+    if (value === '') return true;
     try {
       const data=JSON.parse(value),style=box ? {...entry.dataStyle,width:box[2]*16,height:box[3]*9} : entry.dataStyle;
       return typeof value === 'string' && [...value].length <= entry.limit
@@ -133,16 +134,19 @@
       const node = findLayer(slide, entry.layer, entry.group);
       if (entry.kind === 'image') {
         const url = patch.images?.[entry.slot] || originals.get(node);
-        if (node.getAttribute('src') !== url) node.src = url;
-        continue;
-      }
-      if (['chart','table'].includes(entry.kind)) {
-        const box = patch.boxes?.[entry.layer] || boxes[entry.layer];
-        DeckData.paint(node, JSON.parse(patch.slots?.[entry.slot] ?? slots[entry.slot]),
-          {...entry.dataStyle, width:box[2]*16, height:box[3]*9});
+        node.hidden = !url;
+        if (url && node.getAttribute('src') !== url) node.src = url;
+        if (!url) node.removeAttribute('src');
         continue;
       }
       const text = patch.slots?.[entry.slot] ?? slots[entry.slot];
+      node.hidden = text === '';
+      if (['chart','table'].includes(entry.kind)) {
+        const box = patch.boxes?.[entry.layer] || boxes[entry.layer];
+        if (text) DeckData.paint(node, JSON.parse(text), {...entry.dataStyle, width:box[2]*16, height:box[3]*9});
+        else node.replaceChildren();
+        continue;
+      }
       const span = node.querySelector('span');
       const phrase = slots[entry.underline];
       const start = phrase ? text.indexOf(phrase) : -1;
@@ -154,6 +158,8 @@
         span.replaceChildren(text.slice(0, start), u, text.slice(start + phrase.length));
       }
     }
+    for (const motif of slide.querySelectorAll('.motif'))
+      motif.hidden = [...motif.children].every(child => child.hidden);
     const index = articles.indexOf(slide);
     const label = patch.slots?.[titleSlot] || title;
     const option = byId('page-select').options[index];
@@ -161,8 +167,22 @@
     if (slide === page()) byId('deck-title').textContent = label;
   }
 
+  function reviewSlides(slides) {
+    const inheritance = structuredClone(model.inheritance || {});
+    for (const slide of slides) {
+      const review = inheritance[slide.dataset.pattern];
+      if (!review) continue;
+      const {slots, layers} = model.pages[slide.id];
+      const patches = edits.pages[slide.id]?.slots || {};
+      const images = edits.pages[slide.id]?.images || {};
+      (review.empty_slots ||= {})[slide.id] = layers.filter(entry => !entry.group &&
+        (images[entry.slot] ?? patches[entry.slot] ?? slots[entry.slot]) === '').map(entry => entry.layer);
+    }
+    return [...DeckLayoutReview(slides, inheritance), ...DeckLayoutReview.text(slides)];
+  }
+
   function warning() {
-    const issues = [...DeckLayoutReview([page()], model.inheritance || {}), ...DeckLayoutReview.text([page()])];
+    const issues = reviewSlides([page()]);
     byId('layout-warning').textContent = issues.length ? '排版检查未通过：' + issues.slice(0, 3).join(' · ') : '';
   }
 
@@ -185,7 +205,9 @@
     byId('replace-image').hidden = entry?.kind !== 'image';
     byId('data-editor').hidden = !['chart','table'].includes(entry?.kind);
     if (['chart','table'].includes(entry?.kind)) {
-      DeckData.form(byId('data-grid'), JSON.parse(saved().slots?.[selectedSlot] ?? spec().slots[selectedSlot]), entry.kind, value=>{
+      const value = saved().slots?.[selectedSlot] ?? spec().slots[selectedSlot];
+      if (!value) byId('data-grid').replaceChildren();
+      else DeckData.form(byId('data-grid'), JSON.parse(value), entry.kind, value=>{
         if(!goodData(value,entry,boxOf(entry.layer))) throw new Error('数据无效或超出此版式容量。');
         remember(); (editable().slots ||= {})[selectedSlot]=value;
         showSlide(page()); persist(); warning();
@@ -263,7 +285,7 @@
     let issues;
     try {
       articles.forEach(slide => { slide.hidden = false; });
-      issues = [...DeckLayoutReview(articles, model.inheritance || {}), ...DeckLayoutReview.text(articles)];
+      issues = reviewSlides(articles);
     } finally {
       articles.forEach((slide, index) => { slide.hidden = hidden[index]; });
     }
@@ -283,7 +305,8 @@
       const name = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
       const file = await response.blob();
       download(name ? decodeURIComponent(name) : 'deck.' + format, file.type, file);
-      status(current === JSON.stringify(edits) ? '已下载当前稿' : '已下载点击时的版本，后续修改已保留');
+      const draft = response.headers.get('X-Deck-Delivery-Status') === 'draft';
+      status(current === JSON.stringify(edits) ? (draft ? '已下载草稿' : '已下载当前稿') : '已下载点击时的版本，后续修改已保留');
     } catch (error) {
       const message = error instanceof TypeError ? '请确认本地编辑页仍在运行后重试' : error.message;
       status('导出失败 · ' + message);

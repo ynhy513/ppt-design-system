@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "chapters"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "sequence": {"type": ["string", "null"]},
+    "chapters": {
+      "type": "array", "minItems": 1, "maxItems": 120,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "relation", "intent", "fields", "items"],
+        "properties": {
+          "id": {"type": "string", "pattern": "\\S"},
+          "relation": {"type": "string", "pattern": "\\S"},
+          "intent": {"type": "string", "pattern": "\\S"},
+          "variant": {"type": ["string", "null"]},
+          "fields": {"$ref": "#/$defs/fields"},
+          "items": {"type": "array", "items": {"$ref": "#/$defs/fields"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "fields": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "anyOf": [{"const": ""}, {"pattern": "\\S"}]}
+    }
+  }
+}

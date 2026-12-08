@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "source_sha256", "elements", "recipes"],
+  "properties": {
+    "version": {"const": 1},
+    "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "elements": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["kind", "status", "family", "objects", "tokens", "relations", "use"],
+        "properties": {
+          "kind": {"enum": ["background", "image", "icon", "color", "type", "component", "motif", "spacing", "stroke"]},
+          "status": {"enum": ["inherited", "extended"]},
+          "family": {"$ref": "#/$defs/text"},
+          "objects": {"$ref": "#/$defs/references", "minItems": 1},
+          "tokens": {"$ref": "#/$defs/references", "minItems": 1},
+          "relations": {"$ref": "#/$defs/references", "minItems": 1},
+          "use": {"$ref": "#/$defs/text"},
+          "change": {"type": "string"}
+        }
+      }
+    },
+    "recipes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["pattern", "relation", "use_elements", "focus", "fields", "items", "limits"],
+        "properties": {
+          "pattern": {"$ref": "#/$defs/text"},
+          "relation": {"$ref": "#/$defs/text"},
+          "variant": {"type": ["string", "null"]},
+          "focus": {"$ref": "#/$defs/text"},
+          "layout": {"type": "string"},
+          "density": {"enum": ["low", "medium", "high"]},
+          "weight": {"enum": ["low", "medium", "high"]},
+          "fields": {"$ref": "#/$defs/bindings"},
+          "items": {"type": "array", "items": {"$ref": "#/$defs/bindings"}},
+          "limits": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 600}},
+          "use_elements": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/references"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "references": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "bindings": {"type": "object", "additionalProperties": {"$ref": "#/$defs/text"}}
+  }
+}

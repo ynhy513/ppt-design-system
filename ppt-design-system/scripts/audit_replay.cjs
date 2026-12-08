@@ -3,6 +3,7 @@ const { createHash } = require('node:crypto');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport, checkFixedAssets, readFixedAssetRequirements } = require('./replay_inheritance.cjs');
+const checkDecorations = require('./replay_decorations.cjs');
 
 async function main() {
   const input = process.argv[2];
@@ -49,8 +50,9 @@ async function main() {
           for (const vector of slide.querySelectorAll('svg.vector')) {
             const matrix = vector.getScreenCTM();
             const origin = new DOMPoint(0, 0).matrixTransform(matrix);
-            const end = new DOMPoint(1600, 900).matrixTransform(matrix);
             const box = vector.getBoundingClientRect();
+            const dimensions = vector.hasAttribute('viewBox') ? vector.viewBox.baseVal : box;
+            const end = new DOMPoint(dimensions.width, dimensions.height).matrixTransform(matrix);
             if (Math.max(Math.abs(origin.x - box.left), Math.abs(origin.y - box.top),
                          Math.abs(end.x - box.right), Math.abs(end.y - box.bottom)) > 1) {
               issues.push(`${slide.id}/${vector.dataset.layer}: vector and slot coordinates diverge`);
@@ -61,8 +63,9 @@ async function main() {
         return issues;
       });
       issues.push(...await checkRenderedText(pages, { collisions: true }));
+      issues.push(...await pages.evaluateAll(checkDecorations));
       issues.push(...await checkRenderedInheritance(pages, inheritance));
-      const fontReview = await checkRenderedFonts(page);
+      const fontReview = await checkRenderedFonts(page, inheritance.font_substitutions || []);
       issues.push(...fontReview.issues);
       issues.push(...await checkFixedAssets(page, requiredAssets));
       const screenshots = {};

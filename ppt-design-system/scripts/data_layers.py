@@ -1,6 +1,7 @@
 """Small, data-bound chart/table layers shared by HTML and native PowerPoint."""
 
 from html import escape
+from decimal import Decimal
 import json
 from math import ceil, floor, isfinite, log10
 
@@ -63,6 +64,17 @@ def axis_max(data):
     return max(1, ceil(largest / step) * step)
 
 
+def number_text(value):
+    if value == 0:
+        return "0"
+    text = str(value)
+    if 1e-6 <= abs(value) < 1e21:
+        decimal = format(Decimal(text), "f")
+        return decimal.rstrip("0").rstrip(".") if "." in decimal else decimal
+    mantissa, exponent = text.split("e")
+    return f"{mantissa}e{int(exponent):+d}"
+
+
 def config(layer, system):
     colors = system["tokens"]["colors"]
     style = system["tokens"]["type"][layer["type"]]
@@ -84,12 +96,15 @@ def config(layer, system):
 
 
 def render_data(layer, system, value):
-    data = parse_data(value, layer["kind"])
     c = config(layer, system)
     x, y, w, h = layer["box"]
     attr = escape(json.dumps(c, ensure_ascii=False), quote=True)
-    body = table_html(data, c) if layer["kind"] == "table" else chart_html(data, c)
-    return (f'<div class="data-layer" data-layer="{layer["id"]}" data-config="{attr}" '
+    body = ""
+    if value:
+        data = parse_data(value, layer["kind"])
+        body = table_html(data, c) if layer["kind"] == "table" else chart_html(data, c)
+    hidden = "" if value else " hidden"
+    return (f'<div class="data-layer" data-layer="{layer["id"]}" data-config="{attr}"{hidden} '
             f'style="left:{x}%;top:{y}%;width:{w}%;height:{h}%;background:{c["fill"]};'
             f'color:{c["ink"]};font:{"italic " if c["italic"] else ""}{c["weight"]} {c["size"]/16:g}cqw/{c["leading"]} {c["font"]};'
             f'letter-spacing:{c["tracking"]}em">{body}</div>')
@@ -169,7 +184,7 @@ def chart_html(data, c):
     if c["chartType"] == "bar":
         for t in range(5):
             v = maximum * t / 4; xx = left + (right-left) * t / 4
-            line(xx, top, xx, bottom, c["edge"]); text(xx, H-fs*.35, f'{v:g}', "middle")
+            line(xx, top, xx, bottom, c["edge"]); text(xx, H-fs*.35, number_text(v), "middle")
         row_h = (bottom-top) / len(data["categories"])
         for i, cat in enumerate(data["categories"]):
             text(left-fs*.6, top+row_h*(i+.5)+fs*.35, cat, "end")
@@ -179,13 +194,13 @@ def chart_html(data, c):
                 bw = (right-left)*(v or 0)/maximum
                 if v is not None:
                     mark(left, yy, bw, bh*.85, j, f'data-series="{j}" data-category="{i}"')
-                text(left+bw+fs*.25, yy+bh*.68, "—" if v is None else f'{v:g}')
+                text(left+bw+fs*.25, yy+bh*.68, "—" if v is None else number_text(v))
     else:
         require(len(data["categories"]) >= 2, "Line charts need at least two ordered categories")
         left = fs * 2.5
         for t in range(5):
             yy = bottom-(bottom-top)*t/4
-            line(left, yy, right, yy, c["edge"]); text(left-fs*.5, yy+fs*.35, f'{maximum*t/4:g}', "end")
+            line(left, yy, right, yy, c["edge"]); text(left-fs*.5, yy+fs*.35, number_text(maximum*t/4), "end")
         for i, cat in enumerate(data["categories"]):
             xx = left+(right-left)*i/(len(data["categories"])-1)
             text(xx, H-fs*.35, cat, "middle")
@@ -197,7 +212,7 @@ def chart_html(data, c):
                 xx = left+(right-left)*i/(len(data["categories"])-1); yy = bottom-(bottom-top)*v/maximum
                 if previous: line(*previous, xx, yy, c["palette"][j])
                 parts.append(f'<circle cx="{xx:g}" cy="{yy:g}" r="4" fill="{c["palette"][j]}"/>')
-                text(xx, yy-fs*.4, f'{v:g}', "start" if i == 0 else "middle"); previous = (xx, yy)
+                text(xx, yy-fs*.4, number_text(v), "start" if i == 0 else "middle"); previous = (xx, yy)
     accessible = {"headers": [data["unit"] or "Category", *[s["name"] for s in data["series"]]],
                   "rows": [[cat, *["—" if s["values"][i] is None else str(s["values"][i]) for s in data["series"]]]
                            for i, cat in enumerate(data["categories"])]}
@@ -207,39 +222,42 @@ def chart_html(data, c):
             + ''.join(parts) + '</svg>' + table_html(accessible, c, True))
 
 
-def write_native(shapes, layer, system, value, bounds, slide_width):
+def write_native(shapes, layer, system, value, bounds, slide_width, *, fonts=None):
     from pptx.chart.data import CategoryChartData
     from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_AXIS_CROSSES, XL_LEGEND_POSITION
     from pptx.dml.color import RGBColor
     from pptx.util import Pt
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.oxml.xmlchemy import OxmlElement
+    from native_format import font_roles, set_color, set_east_asian, srgb_element
     data = parse_data(value, layer["kind"]); c = config(layer, system)
     require(c["finish"] == "flat", "Printed chart finish is supported in HTML; native PPTX fidelity is not implemented. Keep the reviewed HTML or explicitly review a flat native adaptation.")
     if layer["kind"] == "chart":
         chart_frame(data, c)
-    rgb = lambda value: RGBColor.from_string(value.lstrip('#'))
+    rgb = lambda value: RGBColor.from_string(value[1:7])
     font_size = slide_width / 12700 * system["tokens"]["type"][layer["type"]]["size"] / 100
-    font = c["font"].split(',')[0].strip()
+    font, east_asian = fonts or font_roles(c["font"])
     if layer["kind"] == "table":
         rows = [data["headers"], *data["rows"]]
         frame = shapes.add_table(len(rows), len(rows[0]), *bounds)
         for i, row in enumerate(rows):
             for j, value in enumerate(row):
                 cell = frame.table.cell(i,j); cell.text = value
-                cell.fill.solid(); cell.fill.fore_color.rgb = rgb(c["header"] if i == 0 else c["fill"])
+                cell.fill.solid()
+                set_color(cell.fill.fore_color, c["header"] if i == 0 else c["fill"])
                 cell.margin_left = cell.margin_right = Pt(font_size * .45)
                 cell.margin_top = cell.margin_bottom = Pt(font_size * .3)
                 cell.vertical_anchor = MSO_ANCHOR.MIDDLE
                 for side in ("lnL", "lnR", "lnT", "lnB"):
                     line = OxmlElement("a:" + side)
                     line.set("w", str(round(slide_width * c["stroke"] / 1600)))
-                    fill = OxmlElement("a:solidFill"); color = OxmlElement("a:srgbClr")
-                    color.set("val", c["edge"].lstrip('#')); fill.append(color); line.append(fill)
+                    fill = OxmlElement("a:solidFill")
+                    fill.append(srgb_element(c["edge"])); line.append(fill)
                     cell._tc.get_or_add_tcPr().append(line)
                 for p in cell.text_frame.paragraphs:
                     p.font.name = font; p.font.size = Pt(font_size); p.font.bold = i == 0 or c["weight"] >= 600
                     p.font.color.rgb = rgb(c["ink"])
+                    set_east_asian(p.font, east_asian)
                     p.font.italic = c["italic"]
                     p.line_spacing = Pt(font_size * c["leading"]); p.space_before = p.space_after = Pt(0)
                     for run in p.runs:
@@ -252,12 +270,13 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     chart = frame.chart
     # Native chart layout remains PowerPoint-managed; declare its paper and frame explicitly.
     chart_space = chart._chartSpace
-    props = OxmlElement("c:spPr"); fill = OxmlElement("a:solidFill"); color = OxmlElement("a:srgbClr")
-    color.set("val", c["fill"].lstrip('#')); fill.append(color); props.append(fill)
+    props = OxmlElement("c:spPr"); fill = OxmlElement("a:solidFill")
+    fill.append(srgb_element(c["fill"])); props.append(fill)
     line = OxmlElement("a:ln"); line.append(OxmlElement("a:noFill")); props.append(line)
     chart_space.insert_element_before(props, "c:txPr", "c:externalData", "c:printSettings", "c:userShapes", "c:extLst")
     chart.font.name = font; chart.font.size = Pt(font_size); chart.font.color.rgb = rgb(c["ink"])
     chart.font.bold = c["weight"] >= 600; chart.font.italic = c["italic"]
+    set_east_asian(chart.font, east_asian)
     chart.has_title = bool(data["unit"]); chart.has_legend = True
     if chart.has_legend: chart.legend.position = XL_LEGEND_POSITION.TOP
     chart.value_axis.minimum_scale = 0; chart.value_axis.maximum_scale = axis_max(data)
@@ -277,6 +296,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
             p.font.name = font; p.font.size = Pt(font_size)
             p.font.bold = c["weight"] >= 600; p.font.italic = c["italic"]
             p.font.color.rgb = rgb(c["ink"])
+            set_east_asian(p.font, east_asian)
         # One editable unit heading, never appended to each tick and point label.
         layout = title._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}layout")
         manual = OxmlElement("c:manualLayout")
@@ -293,10 +313,11 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     for axis in [chart.category_axis, chart.value_axis]:
         axis.tick_labels.font.name = font; axis.tick_labels.font.size = Pt(font_size)
         axis.tick_labels.font.color.rgb = rgb(c["ink"])
+        set_east_asian(axis.tick_labels.font, east_asian)
     # Explicit horizontal text also prevents LibreOffice's implicit label suppression.
     chart.category_axis._element.xpath('./c:txPr/a:bodyPr')[0].set('rot', '0')
     chart.value_axis.has_major_gridlines = True
-    chart.value_axis.major_gridlines.format.line.color.rgb = rgb(c["edge"])
+    set_color(chart.value_axis.major_gridlines.format.line.color, c["edge"])
     plot = chart.plots[0]; plot.has_data_labels = True
     if bar:
         plot.overlap = -50
@@ -304,6 +325,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width):
     plot.data_labels.number_format = chart.value_axis.tick_labels.number_format
     plot.data_labels.font.name = font; plot.data_labels.font.size = Pt(font_size)
     plot.data_labels.font.color.rgb = rgb(c["ink"])
+    set_east_asian(plot.data_labels.font, east_asian)
     plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END if bar else XL_LABEL_POSITION.ABOVE
     for j, series in enumerate(chart.series):
         if bar:

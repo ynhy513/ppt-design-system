@@ -18,7 +18,8 @@ from zipfile import BadZipFile, ZipFile
 from jsonschema import ValidationError
 from PIL import Image
 
-from check_inherited_layout import verify_inherited_layout
+from check_inherited_layout import effective_fonts, font_usage, verify_inherited_layout
+from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
 from design_replay import font_styles
@@ -63,6 +64,24 @@ def verify_html_delivery(stage, node="node"):
     return {"status": "passed" if passed else "failed", "report": "replay-audit.json",
             "replay_sha256": sha256((stage / "replay.html").read_bytes()).hexdigest(),
             "scope": "Static replay layout/font checks; editor interaction, visual identity and native Office remain separate."}
+
+
+def font_evidence(stage, pages, substitutions, pptx):
+    native = native_font_declarations(pptx, pages) if pptx else {}
+    audit_file = stage / "replay-audit.json"
+    checks = load(audit_file).get("checks", []) if audit_file.exists() else []
+    for entry in substitutions:
+        faces = native.get((entry["page"], tuple(entry["layers"])), {})
+        entry["pptx"] = {"status": "not_requested", "declarations": faces,
+                         "host_glyphs": "unverified"}
+        if pptx:
+            matches = all(entry[role] in faces.get(role, []) for role in ("latin", "east_asian"))
+            entry["pptx"]["status"] = "declared" if matches else "mismatch"
+        entry["html"] = [{"width": check["width"], "actual": font["actual"], **item}
+                         for check in checks for font in check.get("fonts", [])
+                         if font["page"] == entry["page"] and
+                         [name for name in (font.get("group"), font["layer"]) if name] == entry["layers"]
+                         for item in font.get("substitutions", []) if item["from"] == entry["from"]]
 
 
 def editor_model(system, plan, grammar, trace, manuscript):
@@ -136,10 +155,11 @@ def apply_edits(plan, model, edits, originals):
         fields = {entry["slot"]: entry for entry in spec["layers"]}
         for slot, value in patch.get("slots", {}).items():
             entry = fields.get(slot)
-            require(entry and entry["kind"] in {"text", "chart", "table"} and isinstance(value, str) and value.strip()
+            require(entry and entry["kind"] in {"text", "chart", "table"} and isinstance(value, str)
+                    and (value == "" or value.strip())
                     and len(value) <= entry["limit"] and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value),
                     f"Invalid text or character limit exceeded on {key}/{slot}")
-            if entry["kind"] in {"chart", "table"}:
+            if value and entry["kind"] in {"chart", "table"}:
                 parse_data(value, entry["kind"])
             page["slots"][slot] = value
             if underline := entry.get("underline"):
@@ -213,6 +233,10 @@ def make(args, stage, *, export_token=None):
     save_json(stage / "compile-report.json", trace)
     if plan is None:
         return False
+    review_path = getattr(args, "inheritance_review", None)
+    native_fonts, affected_fonts = {}, {}
+    if review_path:
+        system, native_fonts, affected_fonts = effective_fonts(system, review_path)
     stock_photos = {photo["file"]: photo["sha256"] for photo in load(pack / MANIFEST).get("stock_photos", [])}
     model = editor_model(system, plan, grammar, trace, manuscript)
     used_stock = {}
@@ -224,7 +248,7 @@ def make(args, stage, *, export_token=None):
                 used_stock[file] = stock_photos[file]
     if used_stock:
         model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
-    if review_path := getattr(args, "inheritance_review", None):
+    if review_path:
         model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
         model["base"] = sha256(snapshot([model["base"], model["inheritance"]]).encode()).hexdigest()
     edits = load(args.edits) if args.edits else empty_edits(model)
@@ -235,9 +259,12 @@ def make(args, stage, *, export_token=None):
             originals = source_media(args.source)
     adjusted, boxes, replacements = apply_edits(plan, model, edits, originals)
     pages = check_plan(adjusted, system, check_system(system))
-    if review_path := getattr(args, "inheritance_review", None):
-        report = verify_inherited_layout(review_path, system, pages, boxes=boxes)
-        save_json(stage / "inheritance-report.json", report)
+    substitutions = font_usage(system, pages, native_fonts, affected_fonts) if affected_fonts else []
+    if review_path:
+        inheritance = verify_inherited_layout(review_path, system, pages, boxes=boxes)
+        if substitutions:
+            inheritance["font_substitutions"] = substitutions
+        save_json(stage / "inheritance-report.json", inheritance)
 
     _, fixed_asset, fixed_hashes = make_renderer(system, pack / "assets", set())
     _, stock_asset, stock_hashes = make_renderer(system, pack / "assets", originals)
@@ -252,16 +279,21 @@ def make(args, stage, *, export_token=None):
         return content_asset(name)
 
     draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset)
+    edit_draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset, editable=True)
     fonts = font_styles(pack / "assets")
-    base = render(system, plan["pages"], draw, asset, fonts=fonts)
+    base = render(system, plan["pages"], edit_draw, asset, fonts=fonts)
     replay = render(system, pages, draw, asset, boxes, fonts=fonts)
     (stage / "deck.html").write_text(editable_html(base, model, edits, export_token), encoding="utf-8")
     (stage / "replay.html").write_text(replay, encoding="utf-8")
     (stage / "storyboard.md").write_text(storyboard_text(model, adjusted, trace), encoding="utf-8")
     save_json(stage / "storyboard.json", plan)
     save_json(stage / "edits.json", edits)
-    if not args.html_only:
-        write_pptx(system, pages, boxes, asset, stage / "deck.pptx")
+    pptx = None if args.html_only else stage / "deck.pptx"
+    if pptx:
+        write_pptx(system, pages, boxes, asset, pptx, native_fonts=native_fonts)
+    copy_report = report_copy(args, manuscript, model=(system, pages, grammar, trace),
+                              html=[stage / "deck.html", stage / "replay.html"], pptx=pptx, edits=edits)
+    save_json(stage / "copy-report.json", copy_report)
     types = {token.split(".", 1)[1] for page in pages
              for token in used_tokens(system["patterns"][page["pattern"]]["layers"], system)
              if token.startswith("type.")}
@@ -271,6 +303,7 @@ def make(args, stage, *, export_token=None):
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
     report = {"pages": len(pages), "base": model["base"],
               "delivery_status": "draft",
+              "copy_verification": {"status": copy_report["status"], "report": "copy-report.json"},
               "html_layout_verification": {"status": "pending", "scope": "Generated draft; browser verification has not run."},
               "required_fixed_assets": [
                   {"page": page["id"], "layer": layer, **requirement,
@@ -291,18 +324,30 @@ def make(args, stage, *, export_token=None):
     save_json(stage / "make-report.json", report)
     if getattr(args, "verify_html", False):
         report["html_layout_verification"] = verify_html_delivery(stage, getattr(args, "node", "node"))
-        report["delivery_status"] = "layout_checked" if report["html_layout_verification"]["status"] == "passed" else "rejected"
+        if report["html_layout_verification"]["status"] == "failed":
+            report["delivery_status"] = "rejected"
+        elif copy_report["status"] == "passed":
+            report["delivery_status"] = "layout_checked"
         report["font_verification"] = (
             "HTML browser font check passed; generic fonts, source fidelity and native target fonts need separate review."
-            if report["delivery_status"] == "layout_checked" else
+            if report["html_layout_verification"]["status"] == "passed" else
             "HTML browser verification failed or is unavailable; see replay-audit.json. Native target fonts remain unverified.")
-        save_json(stage / "make-report.json", report)
+    if substitutions:
+        font_evidence(stage, pages, substitutions, pptx)
+        report["font_substitutions"] = substitutions
+        save_json(stage / "inheritance-report.json", inheritance)
+        if any(entry["pptx"]["status"] == "mismatch" for entry in substitutions):
+            report["delivery_status"] = "rejected"
+    if copy_report["status"] == "rejected":
+        report["delivery_status"] = "rejected"
+    save_json(stage / "make-report.json", report)
     return report["delivery_status"] != "rejected"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_selection_arguments(parser)
+    add_copy_arguments(parser)
     parser.add_argument("pack", type=Path, help="Reviewed design pack directory or ZIP")
     parser.add_argument("manuscript", type=Path, help="Confirmed semantic manuscript")
     parser.add_argument("--assets", type=Path, help="Root for replaceable content assets")
@@ -326,10 +371,16 @@ def main():
             Image.DecompressionBombError, ValidationError) as error:
         parser.exit(2, f"Make rejected: {error}\n")
     if not success:
+        make_report = args.out / "make-report.json"
+        if make_report.exists() and load(make_report)["copy_verification"]["status"] == "rejected":
+            parser.exit(2, f"Copy verification failed; diagnostic draft retained at {args.out}. See copy-report.json.\n")
+        if make_report.exists() and any(row["pptx"]["status"] == "mismatch"
+                                       for row in load(make_report).get("font_substitutions", ())):
+            parser.exit(2, f"PPTX font declarations failed; see {make_report}.\n")
         if (args.out / "replay-audit.json").exists():
             parser.exit(2, f"HTML layout verification failed; diagnostic draft retained at {args.out}. See replay-audit.json.\n")
         parser.exit(2, f"Review the unmatched chapters in {args.out / 'compile-report.json'}\n")
-    print(f"{'Layout-checked draft' if args.verify_html else 'Unverified draft'} written to {args.out}")
+    print(f"{load(args.out / 'make-report.json')['delivery_status']} written to {args.out}")
 
 
 if __name__ == "__main__":

@@ -4,15 +4,15 @@ import argparse
 import json
 from pathlib import Path
 
-from jsonschema import ValidationError
+from jsonschema import ValidationError, validate
 
 from design_replay import check_plan, check_system, digest, load, require, used_tokens
 
-KINDS = {"background", "image", "icon", "color", "type", "component", "motif", "spacing", "stroke"}
-CHAPTER_FIELDS = {"id", "relation", "intent", "fields", "items"}
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 
 
 def check_grammar(system, catalog, grammar, contracts):
+    validate(grammar, load(SCHEMAS / "style-grammar.schema.json"))
     require(grammar["version"] == 1 and catalog["version"] == 1, "Unsupported catalog or grammar")
     require(system["source"]["sha256"] == catalog["source_sha256"] == grammar["source_sha256"],
             "Catalog, grammar and system must describe the same source")
@@ -22,8 +22,6 @@ def check_grammar(system, catalog, grammar, contracts):
         require(all(ref in catalog["objects"] and catalog["objects"][ref]["page"] == evidence["page"]
                     for ref in evidence.get("catalog_refs", ())), f"Unresolved scoped source objects on {key}")
     for key, element in elements.items():
-        require(element["kind"] in KINDS and element["status"] in {"inherited", "extended"},
-                f"Unknown element type or status: {key}")
         require(element["family"] in families and families[element["family"]]["scope"] != "excluded",
                 f"Excluded or unknown element family: {key}")
         require(element["objects"] and all(ref in catalog["objects"] for ref in element["objects"]),
@@ -88,22 +86,8 @@ def fit(chapter, recipe):
 
 
 def check_manuscript(manuscript):
-    require(isinstance(manuscript, dict), "Expected a semantic manuscript object")
-    require({"version", "chapters"} <= manuscript.keys() <= {"version", "chapters", "sequence"},
-            "The manuscript accepts chapter semantics and an optional sequence")
+    validate(manuscript, load(SCHEMAS / "manuscript.schema.json"))
     chapters = manuscript["chapters"]
-    require(manuscript["version"] == 1 and isinstance(chapters, list) and 1 <= len(chapters) <= 120,
-            "Expected 1–120 semantic chapters")
-    require(all(isinstance(chapter, dict) and CHAPTER_FIELDS <= chapter.keys() <= CHAPTER_FIELDS | {"variant"}
-                for chapter in chapters), "Chapters must contain only semantic fields")
-    for chapter in chapters:
-        require(isinstance(chapter["fields"], dict) and isinstance(chapter["items"], list)
-                and all(isinstance(item, dict) for item in chapter["items"]), "Invalid chapter fields")
-        values = [*chapter["fields"].values(), *(value for item in chapter["items"] for value in item.values())]
-        require(all(isinstance(value, str) and (value == "" or value.strip()) for value in values),
-                "Invalid chapter value")
-        require(all(isinstance(chapter[key], str) and chapter[key].strip()
-                    for key in ("id", "relation", "intent")), "Missing chapter ID, relation or intent")
     require(len({chapter["id"] for chapter in chapters}) == len(chapters), "Duplicate chapter ID")
 
 

@@ -31,7 +31,7 @@ async function main() {
     const inheritance = readOptionalReport(input, 'inheritance-report.json');
     const pages = page.locator('main > article');
     const issues = await checkRenderedInheritance(pages, inheritance);
-    issues.push(...(await checkRenderedFonts(page)).issues);
+    issues.push(...(await checkRenderedFonts(page, inheritance.font_substitutions || [])).issues);
     issues.push(...await checkRenderedText(pages, {collisions:true}));
     issues.push(...await checkFixedAssets(page, readFixedAssetRequirements(input)));
     if (issues.length) {

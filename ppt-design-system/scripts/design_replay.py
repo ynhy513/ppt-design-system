@@ -17,7 +17,7 @@ from data_layers import parse_data, render_data
 
 SCHEMA = Path(__file__).resolve().parents[1] / "references/design-system.schema.json"
 FIELDS = {
-    "box": ({"box", "fill"}, {"radius", "stroke", "weight", "rotation"}),
+    "box": ({"box", "fill"}, {"radius", "stroke", "weight", "rotation", "shape"}),
     "text": ({"box", "type", "ink", "align"}, {"slot", "value", "rotation", "underline_slot", "vertical_align"}),
     "image": ({"box", "fit", "position"}, {"slot", "asset", "radius", "rotation"}),
     "line": ({"points", "stroke", "weight"}, {"arrow"}),
@@ -66,6 +66,10 @@ def box_ok(box):
     return w > 0 and h > 0 and x + w <= 100.001 and y + h <= 100.001
 
 
+def opaque(color):
+    return len(color) == 7 or color[-2:].upper() == "FF"
+
+
 def check_layers(layers, system, motif_slots=None):
     inside_motif = motif_slots is None
     ids, slots = set(), {}
@@ -81,6 +85,10 @@ def check_layers(layers, system, motif_slots=None):
         for field, group in TOKEN_GROUPS.items():
             if field in layer:
                 require(layer[field] in system["tokens"][group], f"Unknown {field} token on {identifier}")
+        colors = system["tokens"]["colors"]
+        for field in ("ink", "header_fill"):
+            if field in layer:
+                require(opaque(colors[layer[field]]), f"Alpha is only allowed on fill/stroke: {identifier}/{field}")
         require(("stroke" in layer) == ("weight" in layer), f"Incomplete stroke on {identifier}")
         if kind == "curve":
             require(len(layer["points"]) == 4, f"Curve {identifier} needs four points")
@@ -95,6 +103,8 @@ def check_layers(layers, system, motif_slots=None):
             require(not inside_motif, f"Data layers are top-level only: {identifier}")
             require(all(name in system["tokens"]["colors"] for name in layer.get("palette", [])),
                     f"Unknown chart palette token on {identifier}")
+            require(all(opaque(colors[name]) for name in layer.get("palette", [])),
+                    f"Alpha is only allowed on fill/stroke: {identifier}/palette")
         if kind == "chart":
             require(layer.get("chart_finish", "flat") != "printed" or layer["chart_type"] == "bar",
                     f"Printed finish supports bar charts only: {identifier}")
@@ -122,6 +132,8 @@ def check_layers(layers, system, motif_slots=None):
                 used = {part[field] for part in system["motifs"][name]
                         for field in ("fill", "ink", "stroke") if field in part}
                 require(key in used and value in colors, f"Invalid motif color override: {key}")
+                require(opaque(colors[value]) or all(part.get("ink") != key for part in system["motifs"][name]),
+                        f"Alpha is only allowed on fill/stroke: {identifier}/ink")
     return ids, slots
 
 
@@ -136,6 +148,16 @@ def used_tokens(layers, system, paint=None):
                 yield f"{group}.{paint.get(name, name) if group == 'colors' else name}"
         if layer["kind"] == "motif":
             yield from used_tokens(system["motifs"][layer["motif"]], system, layer.get("paint"))
+
+
+def page_layers(system, page):
+    for layer in system["patterns"][page["pattern"]]["layers"]:
+        if layer["kind"] != "motif":
+            yield layer, (layer["id"],), layer.get("slot")
+            continue
+        bindings = layer.get("bindings", {})
+        for part in system["motifs"][layer["motif"]]:
+            yield part, (layer["id"], part["id"]), bindings.get(part.get("slot"))
 
 
 def check_system(system):
@@ -176,6 +198,7 @@ def check_system(system):
         name = pattern["family"]
         require(name in families and families[name]["scope"] != "excluded", f"Disallowed family on {key}")
         require(pattern["background"] in system["tokens"]["colors"], f"Unknown background on {key}")
+        require(opaque(system["tokens"]["colors"][pattern["background"]]), f"Background must be opaque: {key}")
         require(all(ref in rules for ref in pattern["rules"]), f"Unknown rule on {key}")
         contracts[key] = check_layers(pattern["layers"], system, motif_slots)
         if requirements := pattern.get("required_fixed_assets"):
@@ -258,8 +281,10 @@ def check_plan(plan, system, contracts, *, partial=False):
         underlines = {layer["underline_slot"]: layer for layer in system["patterns"][pattern]["layers"]
                       if "underline_slot" in layer}
         for name, value in page["slots"].items():
-            require(isinstance(value, str) and (0 < len(value.strip()) <= 600 or (name in underlines and value == "")),
+            require(isinstance(value, str) and (value == "" or 0 < len(value.strip()) <= 600),
                     f"Invalid slot {name} on {identifier}")
+            if value == "":
+                continue
             if slots[name] in {"chart", "table"}:
                 data = parse_data(value, slots[name])
                 layer = next(x for x in system["patterns"][pattern]["layers"] if x.get("slot") == name)
@@ -296,7 +321,7 @@ def source_media(source):
         return hashes
 
 
-def make_renderer(system, assets, original_media, *, asset_resolver=None):
+def make_renderer(system, assets, original_media, *, asset_resolver=None, editable=False):
     tokens = system["tokens"]
     colors = tokens["colors"]
     asset_hashes = {}
@@ -330,28 +355,44 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
     def draw(layer, slots, prefix, paint=None):
         paint = paint or {}
         kind, identifier = layer["kind"], layer["id"]
+        empty = "slot" in layer and slots[layer["slot"]] == ""
+        if empty and not editable:
+            return ""
         attr = f'data-layer="{identifier}"'
+        if empty:
+            attr += " hidden"
         color = lambda field: colors[paint.get(layer[field], layer[field])]
         radius = f'{tokens["radii"][layer["radius"]]}cqw' if "radius" in layer else "0"
         if kind in {"line", "curve"}:
-            points = [f"{x * 16:g},{y * 9:g}" for x, y in layer["points"]]
-            path = f"M{points[0]} {'C' if kind == 'curve' else 'L'}{' '.join(points[1:])}"
             stroke = color("stroke")
             marker = f"{prefix}-{identifier}-arrow"
             tip = (f'<defs><marker id="{marker}" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">'
                    f'<path d="M0 0 L6 3 L0 6Z" fill="{stroke}"/></marker></defs>') if layer.get("arrow") else ""
             end = f' marker-end="url(#{marker})"' if tip else ""
-            return (f'<svg class="vector" {attr} viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">{tip}'
-                    f'<path d="{path}" fill="none" stroke="{stroke}" stroke-linecap="round" '
-                    f'stroke-width="{tokens["strokes"][layer["weight"]]}"{end}/></svg>')
+            stroke_attrs = (f'fill="none" stroke="{stroke}" stroke-linecap="round" vector-effect="non-scaling-stroke" '
+                            f'stroke-width="{tokens["strokes"][layer["weight"]]}"{end}')
+            if kind == "line" and len(layer["points"]) == 2:
+                # Percentage endpoints follow the container without stretching the arrowhead in a viewBox.
+                (x1, y1), (x2, y2) = layer["points"]
+                vector = f'<line x1="{x1:g}%" y1="{y1:g}%" x2="{x2:g}%" y2="{y2:g}%" {stroke_attrs}/>'
+                return f'<svg class="vector" {attr} aria-hidden="true">{tip}{vector}</svg>'
+            points = [f"{x * 16:g},{y * 9:g}" for x, y in layer["points"]]
+            path = f"M{points[0]} {'C' if kind == 'curve' else 'L'}{' '.join(points[1:])}"
+            return (f'<svg class="vector" {attr} viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true">'
+                    f'{tip}<path d="{path}" {stroke_attrs}/></svg>')
         x, y, w, h = layer["box"]
         pos = f"left:{x}%;top:{y}%;width:{w}%;height:{h}%"
         if rotation := layer.get("rotation"):
             pos += f";transform:rotate({rotation}deg)"
         if kind == "box":
+            shape = layer.get("shape", "rect")
+            radius_value = tokens["radii"][layer["radius"]] if "radius" in layer else 0
+            if shape == "ellipse":
+                radius = "50%"
             border = (f'border:{tokens["strokes"][layer["weight"]] / 16:g}cqw solid {color("stroke")};'
                       if "stroke" in layer else "")
-            return f'<div {attr} style="{pos};background:{color("fill")};border-radius:{radius};{border}"></div>'
+            return (f'<div {attr} data-shape="{shape}" data-radius-cqw="{radius_value:g}" '
+                    f'style="{pos};background:{color("fill")};border-radius:{radius};{border}"></div>')
         if kind == "text":
             t = tokens["type"][layer["type"]]
             value = slots[layer["slot"]] if "slot" in layer else layer["value"]
@@ -370,12 +411,15 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
             return f'<div class="text" {attr} style="{style}"><span>{content}</span></div>'
         if kind == "image":
             image_x, image_y = layer["position"]
-            if "asset" in layer:
+            if empty:
+                url = ""
+            elif "asset" in layer:
                 fixed = system["fixed_assets"][layer["asset"]]
                 url = image_url(fixed["file"], fixed["sha256"])
             else:
                 url = image_url(slots[layer["slot"]])
-            return (f'<img {attr} src="{url}" alt="" style="{pos};object-fit:{layer["fit"]};'
+            src = f' src="{url}"' if url else ""
+            return (f'<img {attr}{src} alt="" style="{pos};object-fit:{layer["fit"]};'
                     f'object-position:{image_x}% {image_y}%;border-radius:{radius}">')
         if kind in {"chart", "table"}:
             return render_data(layer, system, slots[layer["slot"]])
@@ -386,6 +430,8 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None):
             pos += ";container-type:normal"
         body = "".join(draw(part, component_slots, f"{prefix}-{identifier}", layer.get("paint"))
                        for part in system["motifs"][layer["motif"]])
+        if not body:
+            return ""
         return f'<div class="motif" {attr} data-motif="{layer["motif"]}" style="{pos}">{body}</div>'
 
     return draw, asset, asset_hashes
@@ -461,7 +507,7 @@ def render(system, pages, draw, asset, boxes=None, fonts=""):
 <title>Design system replay</title><style>
 *{box-sizing:border-box}body{margin:0;background:#e9e7e7}
 article{position:relative;container-type:inline-size;width:min(100%,1200px);aspect-ratio:16/9;margin:18px auto;overflow:hidden}
-[data-layer]{position:absolute;display:block}.vector{inset:0;width:100%;height:100%}
+[data-layer]{position:absolute;display:block}[data-layer][hidden]{display:none!important}.vector{inset:0;width:100%;height:100%}
 .backdrop{position:absolute;inset:0;width:100%;height:100%;display:block}
 .text{display:flex;align-items:center}.text span{display:block;width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .motif{container-type:inline-size}

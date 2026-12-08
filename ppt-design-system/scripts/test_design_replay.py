@@ -489,6 +489,8 @@ def test_replay_underlines_only_the_exact_phrase(design_system):
     pages = check_plan(plan, design_system, contracts)
     assert '<u ' not in render(design_system, pages, draw, asset)
     page["slots"]["title"] = ""
+    assert 'data-layer="title"' not in render(design_system, check_plan(plan, design_system, contracts), draw, asset)
+    page["slots"]["title"] = "   "
     with pytest.raises(ValueError, match="Invalid slot title"):
         check_plan(plan, design_system, contracts)
     for title, emphasis in [("Read terms", "<key>"), ("terms and terms", "terms"), ("aaa", "aa")]:
