@@ -96,6 +96,16 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --approval copy-approval.json --out out/copy-report.json
 ```
 
+普通文案或产物核对命令不变；当独立复验由 `--inheritance-review` 制作或编辑流程生成的 `edits.json` 时，应同时传入同一份可选 `--inheritance-review` 文件，避免信任补丁自报 base：
+
+```bash
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json \
+  --edits edits.json --inheritance-review inherited-layout.json \
+  --html out/deck.html --pptx out/deck.pptx \
+  --approval copy-approval.json --out out/copy-report.json
+```
+
 - `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 Unicode 码点区间 `fragments`，用 RFC 6901 JSON Pointer `path` 定位文稿槽位、用 `page` 与 `layers` 定位固定模板文字，并标明 `"origin": "source"` 或 `"added"`：
   ```json
   {
@@ -129,7 +139,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   }
   ```
 - 刻意留空的槽位请传 `""`：HTML、编辑器、内容与版式审计及 PPTX 均会跳过该槽位，不生成空框。
-- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 与 `serve_deck.py` 可传入 `--original`、`--copy-map` 及可选 `--approval`：零差异稿仍须通过原文与映射核对（无需批准文件），存在文案差异时须提供绑定本次输入与差异的有效 `copy-approval.json`。只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照、待批准或页面内改字使旧批准失效时最高为 `draft`，导出后可带 `--edits` 跑 `check_manuscript_copy.py` 复验。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
+- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 与 `serve_deck.py` 可传入 `--original`、`--copy-map` 及可选 `--approval`：零差异稿仍须通过原文与映射核对（无需批准文件），存在文案差异时须提供绑定本次输入与差异的有效 `copy-approval.json`。只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照、待批准或页面内改字使旧批准失效时最高为 `draft`，导出后可带 `--edits` 跑 `check_manuscript_copy.py` 复验（若编辑来自带 `--inheritance-review` 的制作或编辑流程，请一并传入同一份 `--inheritance-review`）。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
 
 ## 制作并编辑整套演示
 

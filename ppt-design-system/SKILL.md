@@ -78,7 +78,7 @@ Deliver via batch build or local interactive editor using `manuscript.json` ([HT
     --assets ./content-assets --inheritance-review inherited-layout.json \
     --original original.txt --copy-map copy-map.json --name "Presentation"
   ```
-  Pass `--approval copy-approval.json` too when copy differences exist. Omitting comparison/required approval or making in-browser edits (which invalidate prior approval) caps exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py --edits` to finalize.
+  Pass `--approval copy-approval.json` too when copy differences exist. Omitting comparison/required approval or making in-browser edits (which invalidate prior approval) caps exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py --edits` (passing the same `--inheritance-review` if the run used one) to finalize.
 
 **Done means:**
 - `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.
