@@ -32,7 +32,7 @@
 
 > 用 `$ppt-design-system` 提取这份参考。我之后会做内部项目评审，需要两项对照、阶段行动与验收。请列出可单独取出的素材、组件覆盖和需要补足的版式，最后给我设计包 ZIP。
 
-先看素材清单和代表页，再确认哪些是固定装饰、哪些随新稿替换。PPTX 可以扫描对象与内嵌媒体，PDF 可以登记可取得的图流。截图用于观察和重建可见结构，独立图层和原字体的身份需要额外来源。 [提取步骤](../ppt-design-system/references/workflow.md#自动生成素材清单和覆盖表)
+先看素材清单和代表页，再确认哪些是固定装饰、哪些随新稿替换。PPTX 可以扫描对象与内嵌媒体，PDF 可以登记可取得的图流。`extract_review.py scan` 之后可用 `extract_review.py scaffold` 生成设计包骨架（不自动推断版式），`examples/minimal-pack/` 提供了最小可运行样例。截图用于观察和重建可见结构，独立图层和原字体的身份需要额外来源。 [提取步骤](../ppt-design-system/references/workflow.md#自动生成素材清单和覆盖表)
 
 #### 用 Markdown 规范开始
 
@@ -48,11 +48,11 @@ Markdown 由 Agent 解读并映射，不能直接交给 `extract_review.py scan`
 
 > 用这个设计包为新文稿出逐页分镜。每页列出内容关系、选中的版式和取舍理由。遇到容量或结构不匹配，告诉我是换版、拆页，还是需要补组件。
 
-审阅时先看标题能否连成主线，再看对照、顺序或因果有没有用对构图。若有版式缺口，可在副本补足后再进入制作。 [匹配与延展](../ppt-design-system/references/element-compilation.md#3-读稿匹配和延展)
+审阅时先看标题能否连成主线，再看对照、顺序或因果有没有用对构图。用 `copy-map.json` 映射原文并运行 `check_manuscript_copy.py`，任何新增文字须标为 `"origin": "added"` 并等用户明确批准（`copy-approval.json`），刻意留空的槽位填 `""`。若有版式缺口，可在副本补足后再进入制作。 [匹配与延展](../ppt-design-system/references/element-compilation.md#3-读稿匹配和延展) · [原文与可见文案对照](../ppt-design-system/references/workflow.md#原文与可见文案对照)
 
 ### Make · 编辑与导出
 
-提供设计包、确认稿和要放进演示的内容图片，选择本机编辑页或离线文件。
+提供设计包、确认稿和要放进演示的内容图片，选择本机编辑页或离线文件。批量制作校验可配合 `--verify-html` 传入 `--original`、`--copy-map` 与 `--approval`（本机缺字体时在 `inherited-layout.json` 声明 `font_substitution`）。
 
 > 用这个设计包和确认稿打开本机编辑页。我会改几处文字和图片，最终从页面下载 PPTX 和 PDF。
 

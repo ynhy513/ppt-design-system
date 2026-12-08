@@ -5,7 +5,7 @@
 Run these commands from the repository root, or replace `ppt-design-system` with the installed Skill path. Use Python 3.11 in a separate virtual environment.
 
 ```bash
-python -m pip install python-pptx Pillow jsonschema pdfplumber
+python -m pip install python-pptx Pillow jsonschema pdfplumber pytest
 python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-catalog.json
 ```
 
@@ -21,11 +21,14 @@ For references defined by flat-color fields, run `python ppt-design-system/scrip
 
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
+python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
+
+`scaffold` reads `element-catalog.json` and `assets/assets-manifest.json` from an existing scan directory, verifies source SHA, and emits `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` listing unresolved fields (`family`, `evidence`, `tokens`, `patterns`, `elements`, `recipes`). It reuses only scan facts without inferring layouts or recipes, and exits with code `2` if the scan is missing, mismatched, or the output directory already exists.
 
 Both stages write `asset-inventory.md`, `component-coverage.md` and `component-coverage.json`. Use a new output directory for each run. Scanning also writes `element-catalog.json` and `assets/assets-manifest.json` for selecting original assets and regions. PPTX scanning retains embedded pictures in the visible slide object tree, occurrences, package addresses and crops. PDF extraction follows drawing occurrences, deduplicates originals by fingerprint and records regions, filters, decoding and mask dependencies. A screenshot initially supplies whole-image pixel evidence; crops and reconstructions can be recorded later. Master-only objects, linked resources, PDF vector drawings and layers within screenshots need separate source review.
 
@@ -73,9 +76,60 @@ The source pack contains `STYLE.md`, `design-system.json`, `element-catalog.json
 ```bash
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
+python ppt-design-system/scripts/package_design.py examples/minimal-pack
 ```
 
+Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a minimal valid pack and runnable example.
+
 The command checks structure, syntax, asset fingerprints and declared source links. A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+
+## Copy fidelity check
+
+Compare normalized semantic manuscripts and rendered HTML/PPTX text against the user's raw UTF-8 source copy (`original.txt`) before and after rendering:
+
+```bash
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json --out copy-report.json
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json \
+  --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
+  --approval copy-approval.json --out out/copy-report.json
+```
+
+- `copy-map.json` (`version: 1`) splits `original.txt` into non-overlapping Unicode code-point `fragments` and maps every manuscript slot (`path` via RFC 6901 JSON Pointer) or fixed template layer (`page` + `layers`) with `"origin": "source"` or `"added"`:
+  ```json
+  {
+    "version": 1,
+    "original_sha256": "<64-char sha256>",
+    "fragments": [{"id": "title-1", "start": 0, "end": 2}],
+    "targets": [
+      {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["title-1"]},
+      {"path": "/chapters/0/fields/kicker", "origin": "added"},
+      {"page": "p01", "layers": ["brand", "footer"], "origin": "added"}
+    ]
+  }
+  ```
+- Comparison normalizes only line breaks, whitespace, and full/half-width characters; omitted fragments, unmapped additions, rewrites, unmapped template labels, and rendered HTML/PPTX mismatches are flagged (auto-generated slide numbers are exempt; footer text is checked).
+- `"origin": "added"` is disclosure only. Zero-diff manuscripts pass without an approval file; when disclosed additions or template labels exist, present them to the user and obtain an explicit `copy-approval.json` (any edit to copy, original text, mapping, or `--edits` invalidates prior approval):
+  ```json
+  {
+    "version": 1,
+    "decision": "approved",
+    "approved_by": "<actual approver>",
+    "approved_at": "<ISO 8601 timestamp with offset>",
+    "evidence": "<reference to user approval message>",
+    "inputs": {
+      "original_sha256": "<sha256>",
+      "manuscript_sha256": "<sha256>",
+      "copy_map_sha256": "<sha256>",
+      "edits_sha256": null
+    },
+    "diff_sha256": "<sha256>",
+    "approved_change_ids": ["<approved change id>"]
+  }
+  ```
+- Use `""` for intentionally empty slots: HTML, editor, audit, and PPTX skip the slot cleanly without creating empty boxes.
+- Standalone `check_manuscript_copy.py` returns `0` (`passed`), `1` (`draft`: missing comparison, unapproved diffs, or stale approval), or `2` (`rejected`: invalid inputs, hash/pointer error, or rendered mismatch). In `make_deck.py` and `serve_deck.py`, pass `--original`, `--copy-map`, and optional `--approval` (required only when copy differences exist; zero-diff copy still needs `--original` and `--copy-map` without an approval file). Reaching `layout_checked` requires both `--verify-html` and copy `passed`; missing comparison, unapproved diffs, or in-browser edits (which invalidate prior approval) cap status at `draft`. Re-run `check_manuscript_copy.py` with `--edits` on exported files to finalize. Rasterized text inside bitmaps and Office-specific layout adjustments still require visual inspection.
 
 ## Produce and edit a complete deck
 
@@ -90,7 +144,7 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscri
 
 Input can be a validated directory or ZIP. The manuscript uses Reuse's semantic structure. Fixed assets come from the pack; replaceable assets come from `--assets`, or registered packed photos via `pack:filename`. `--source` rechecks the source and fixed assets. Initial matching gaps go into `compile-report.json`; complete them explicitly before rerunning.
 
-`--verify-html` uses Node/Playwright/Chromium and accepts `--node /path/to/node`. It retains `replay-audit.json` and marks `make-report.json` as `layout_checked` or `rejected`; omitting the flag produces an unverified `draft`. A rejection exits with code 2 while keeping the diagnostic output directory. Layout checking does not replace editor interaction, visual review or native export inspection.
+`--verify-html` uses Node/Playwright/Chromium and accepts `--node /path/to/node`. It retains `replay-audit.json` and marks `make-report.json` as `layout_checked` only when both `--verify-html` passes and copy verification passes (zero-diff copy still requires `--original` and `--copy-map` without needing an approval file; when copy differences exist, a valid user `copy-approval.json` bound to the current inputs and diff is required); omitting `--verify-html`, copy comparison, or required approval caps the result at `draft`. A rejection exits with code 2 while keeping the diagnostic output directory. Layout checking does not replace editor interaction, visual review or native export inspection.
 
 If the request began with only a style name/description, pass `--style-request original-request.txt --style-selection style-selection.json` to Make and `serve_deck.py`. This [reference preflight](style-preflight.en.md) checks research/selection evidence before production and writes `style-selection-report.json`. Delegated choice and generated backgrounds do not waive research. Concrete supplied references and explicitly approved reuse keep the existing commands.
 
@@ -105,10 +159,11 @@ For reference-based reuse, pass `--inheritance-review inherited-layout.json` to 
 
 ```bash
 python ppt-design-system/scripts/serve_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --name "Presentation"
+  --assets ./content-assets [--original original.txt --copy-map copy-map.json [--approval copy-approval.json]] \
+  --name "Presentation"
 ```
 
-Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
+Optional `--original`, `--copy-map`, and `--approval` run the shared copy check during editor export: missing comparison or unapproved differences cap exports at `draft`, and any in-browser edit invalidates prior approval (re-run `check_manuscript_copy.py` with `--edits` to finalize). Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
 
 Exports use the edit state when clicked. PPTX uses native production; Chromium PDF puts one slide on each page. Install Node.js, Playwright and Chromium as above, or set `REPLAY_PLAYWRIGHT_PACKAGE`, `REPLAY_CHROMIUM` and `--node`. The editor runs while the server is active, by default at `http://127.0.0.1:8769/`. Saved single-file HTML edits offline; direct PPTX/PDF export uses the local server.
 

@@ -59,9 +59,14 @@ Register independent emphasis-line layers too; checks compare path, stroke color
   },
   "extensions": {
     "nested-ownership": "The reference has no hierarchy layout; reuse its color scale for ownership containers."
+  },
+  "font_substitution": {
+    "Inter": {"to": "Arial", "reason": "Target environment lacks Inter; use reviewed fallback."}
   }
 }
 ```
+
+When source fonts are missing on the host, declare `font_substitution` beside `source_system`, `reviews`, and `extensions` rather than modifying the frozen source pack. Each entry maps one source font family to `to` (replacement family) and required `reason`. Substitution applies per family in the stack while preserving stack order and undeclared fallbacks, and must not change type size, weight, leading, alignment, or box geometry. `make_deck.py`, `serve_deck.py`, and `check_inherited_layout.py` verify that the declared replacement renders in HTML and is written to PPTX (`font_substitutions` in `inheritance-report.json` and `make-report.json`); undeclared font differences, missing replacement fonts, and overflow still fail. Visually verify actual glyph rendering in target PowerPoint.
 
 ```bash
 python ppt-design-system/scripts/make_deck.py production.zip manuscript.json \

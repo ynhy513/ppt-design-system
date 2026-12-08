@@ -59,9 +59,14 @@
   },
   "extensions": {
     "nested-ownership": "参考无层级关系版式，沿用参考的色阶复用所有权组件。"
+  },
+  "font_substitution": {
+    "Inter": {"to": "Arial", "reason": "目标环境未安装 Inter，采用已审阅的替代字体。"}
   }
 }
 ```
+
+本机缺少源字体时，在 `source_system`、`reviews`、`extensions` 同级声明 `font_substitution`，不要直接改动冻结源设计包。每项写明原字体族名、`to`（替换字体族）和必填 `reason`。替换按原字体栈逐项生效并保留其余 fallback 顺序，禁止借此改变字号、字重、行距、对齐或包围盒。`make_deck.py`、`serve_deck.py` 与 `check_inherited_layout.py` 会校验替代字体在 HTML 实际绘制并写入 PPTX（写入 `inheritance-report.json` 与 `make-report.json` 的 `font_substitutions`）；未声明的字体差异、替代字体缺失及文字溢出仍会被拦截。目标 PowerPoint 中的实际字形仍需打开复核。
 
 ```bash
 python ppt-design-system/scripts/make_deck.py production.zip manuscript.json \
