@@ -8,8 +8,8 @@ description: Extract reusable design packs from references, compose confirmed ma
 Use this skill to build reusable presentation design packs and editable HTML / native PPTX decks.
 
 - **First-time setup:** install Python 3.11, Playwright, and Chromium via [runtime setup](references/workflow.en.md).
-- **From a repository checkout (commands below):** run from the repo root; schemas are at `ppt-design-system/references/design-system.schema.json` ([reproducibility guide](references/reproducibility.en.md)), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`, and the minimal runnable sample is `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, `examples/minimal-copy-map.json`).
-- **From an installed skill (`ppt-design-system/` copied alone):** replace `ppt-design-system/` with your installed skill path (`SKILL_DIR`); schemas stay inside `SKILL_DIR`, while `examples/` lives outside `ppt-design-system/` at repo root—copy `examples/` into your workspace if you want to run the sample there.
+- **From a repository checkout:** run from repo root; schemas are at `ppt-design-system/references/design-system.schema.json` ([reproducibility](references/reproducibility.en.md)), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`; minimal sample is `examples/minimal-pack/` (with `minimal-manuscript.json`, `minimal-original.txt`, `minimal-copy-map.json`).
+- **From an installed skill (`ppt-design-system/` only):** replace `ppt-design-system/` with your skill path (`SKILL_DIR`); schemas stay in `SKILL_DIR`, while `examples/` sits outside at repo root—copy `examples/` to your workspace to run it there.
 
 ## Choose a route
 
@@ -58,7 +58,7 @@ Keep the frozen source pack independent; put production adaptations in a working
    python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
      --original original.txt --copy-map copy-map.json --out copy-report.json
    ```
-   Zero-diff manuscripts pass without approval (keep `original.txt` to on-slide copy only). Any added copy, fixed template text, or manual `folio`/page number not in `original.txt` must carry `"origin": "added"` (disclosure only); present all differences to the user and **stop until explicit approval** (`copy-approval.json`, bound by content SHA-256 and invalidated on edit). Without comparison or required approval, status caps at `draft`.
+   Zero-diff manuscripts pass without approval (keep `original.txt` to on-slide copy only). Any added copy, fixed template text, or manual `folio`/page number not in `original.txt` must carry `"origin": "added"` (disclosure only); present all differences to the user and **stop until explicit approval** (`copy-approval.json`, bound to effective inputs/diff). Without comparison or required approval, status caps at `draft`.
 3. Compile `manuscript.json` to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)). For visual-only storyboards, return page roles and placeholder slots before drafting copy ([storyboard guide](references/visual-storyboard.en.md)).
 4. Record layout/type adaptations in `inherited-layout.json` ([inheritance review](references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)). If the host lacks source fonts, declare `font_substitution` (`{"Font": {"to": "Replacement", "reason": "..."}}`) in `inherited-layout.json` instead of editing the source pack.
 
@@ -79,7 +79,7 @@ Deliver via batch build or local interactive editor using `manuscript.json` ([HT
     --assets ./content-assets --inheritance-review inherited-layout.json \
     --original original.txt --copy-map copy-map.json --name "Presentation"
   ```
-  Pass `--approval copy-approval.json` too when copy differences exist. Omitting comparison/required approval or making in-browser edits (which invalidate prior approval) caps exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py --edits` (passing the same `--inheritance-review` if the run used one) to finalize.
+  Pass `--approval copy-approval.json` when differences exist. Omitting comparison/required approval, or edits that materially change inputs, copy, or diffs, cap exports at `draft` (unchanged or reverted edits matching bindings keep prior approval); re-check HTML/PPTX with `check_manuscript_copy.py --edits` (passing the same `--inheritance-review` if used) to finalize.
 
 **Done means:**
 - `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.

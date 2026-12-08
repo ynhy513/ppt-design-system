@@ -122,7 +122,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   }
   ```
 - 比对仅对换行、空白与全半角字符做有限归一；原文遗漏（`omitted`）、未映射新增（`added`）、改写（`rewritten`）、模板遗留字（`template_text`）及渲染偏差（`rendered_mismatch`）均会被拦截。编辑器工具栏计数等非幻灯片 UI 不计入正文；当前不提供可配置的自动幻灯片页码图层，手动写入稿件槽位或固定模板图层的 `01`–`04`／`folio` 等页码均按普通可见文案核对（若原文已有该页码则按 `"source"` 映射，否则须标为 `"origin": "added"` 并取得有效用户批准，不因字段名或数字形式豁免）；幻灯片页脚同样计入。
-- `"origin": "added"` 仅算披露。若文稿与原文零差异，无需批准文件即可通过；存在已披露的新增或模板字时，必须展示给用户并取得明确批准文件 `copy-approval.json`（任何改稿或 `--edits` 变更都会使旧批准自动失效）：
+- `"origin": "added"` 仅算披露。若文稿与原文零差异，无需批准文件即可通过；存在已披露的新增或模板字时，必须展示给用户并取得明确批准文件 `copy-approval.json`（批准按有效输入、内容与差异摘要核验：产生实质变更须重新批准；未实质改变、或改后恢复为原获批状态且绑定一致时，仍可重新匹配原批准）：
   ```json
   {
     "version": 1,
@@ -141,7 +141,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   }
   ```
 - 刻意留空的槽位请传 `""`：HTML、编辑器、内容与版式审计及 PPTX 均会跳过该槽位，不生成空框。
-- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 与 `serve_deck.py` 可传入 `--original`、`--copy-map` 及可选 `--approval`：零差异稿仍须通过原文与映射核对（无需批准文件），存在文案差异时须提供绑定本次输入与差异的有效 `copy-approval.json`。只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照、待批准或页面内改字使旧批准失效时最高为 `draft`，导出后可带 `--edits` 跑 `check_manuscript_copy.py` 复验（若编辑来自带 `--inheritance-review` 的制作或编辑流程，请一并传入同一份 `--inheritance-review`）。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
+- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 与 `serve_deck.py` 可传入 `--original`、`--copy-map` 及可选 `--approval`：零差异稿仍须通过原文与映射核对（无需批准文件），存在文案差异时须提供绑定本次输入与差异的有效 `copy-approval.json`。只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照、待批准或浏览器编辑造成有效输入、内容或差异实质变更而未重新批准时最高为 `draft`（未实质改变或恢复为原获批状态且绑定一致时，可重新匹配原批准）；导出后可带 `--edits` 跑 `check_manuscript_copy.py` 复验（若编辑来自带 `--inheritance-review` 的制作或编辑流程，请一并传入同一份 `--inheritance-review`）。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
 
 ## 制作并编辑整套演示
 
@@ -175,7 +175,7 @@ python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
   --name 演示稿
 ```
 
-`--original`、`--copy-map` 与 `--approval`（存在已披露文案差异时一并传入 `--approval copy-approval.json`）均为可选参数，可在编辑页导出时同步复验文案：缺对照或待批准时导出最高为 `draft`，页面内任何编辑都会使旧批准失效（导出后可带 `--edits` 重跑 `check_manuscript_copy.py` 确认）。打开命令给出的本机链接即可开始编辑。右上角「导出」可下载当前稿的可编辑 PPTX 和 16:9 PDF，也可另存可离线编辑的 HTML。左右位置和宽高按画幅百分比填写。「撤销」可恢复最近一次拖动、缩放、文字编辑、换图、重置或导入。
+`--original`、`--copy-map` 与 `--approval`（存在已披露文案差异时一并传入 `--approval copy-approval.json`）均为可选参数，可在编辑页导出时同步复验文案：缺对照、待批准或页面内编辑造成有效输入、内容或差异实质变更时，导出最高为 `draft` 直至本次有效批准（未实质改变、或改后恢复为原获批状态且绑定一致时，仍可重新匹配原批准；导出后可带 `--edits` 重跑 `check_manuscript_copy.py` 确认）。打开命令给出的本机链接即可开始编辑。右上角「导出」可下载当前稿的可编辑 PPTX 和 16:9 PDF，也可另存可离线编辑的 HTML。左右位置和宽高按画幅百分比填写。「撤销」可恢复最近一次拖动、缩放、文字编辑、换图、重置或导入。
 
 导出以点击时的编辑状态为准。PPTX 复用原生制作路径，PDF 使用 Chromium 输出一张幻灯片一页。PDF 需按前文安装 Node.js、Playwright 与 Chromium，也可设置 `REPLAY_PLAYWRIGHT_PACKAGE`、`REPLAY_CHROMIUM`，并用 `--node` 指定 Node.js。编辑页在服务运行期间可用，默认地址为 `http://127.0.0.1:8769/`。另存的单文件 HTML 可离线编辑，直接导出 PPTX/PDF 使用本机编辑入口。
 
