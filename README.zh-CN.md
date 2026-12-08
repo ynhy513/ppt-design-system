@@ -115,7 +115,7 @@ PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段
 
 ## 本次更新
 
-- **原文文案对照门禁**：新增 `check_manuscript_copy.py`，并在 `make_deck.py` 接入 `--original`、`--copy-map`、`--approval`，把语义文稿及最终 HTML/PPTX 可见文案与用户原始 UTF-8 文案逐段比对。新增文案或模板字须标明 `"origin": "added"` 并经 `copy-approval.json` 明确批准（绑定内容 SHA-256，改稿即失效）；缺对照或待批准时最高只能到 `draft`。传 `""` 的显式空槽位在 HTML、审计和 PPTX 中直接跳过，不留空框。[原文对照流程](ppt-design-system/references/workflow.md#原文与可见文案对照)
+- **原文文案对照门禁**：新增 `check_manuscript_copy.py`，并在 `make_deck.py` 接入 `--original`、`--copy-map`、`--approval`，把语义文稿及最终 HTML/PPTX 可见文案与用户原始 UTF-8 文案逐段比对。新增文案或模板字须标明 `"origin": "added"` 并经 `copy-approval.json` 明确批准（按有效输入、内容与差异绑定核对：实质变化使旧批准不匹配，原样或恢复原获批状态且绑定一致仍可重匹配）；缺对照或待批准时最高只能到 `draft`。传 `""` 的显式空槽位在 HTML、审计和 PPTX 中直接跳过，不留空框。[原文对照流程](ppt-design-system/references/workflow.md#原文与可见文案对照)
 - **声明式字体替换**：`inherited-layout.json` 支持 `font_substitution`（写明替换字体与理由），不改冻结源设计包即可在 HTML 与 PPTX 校验实际替代字体，溢出和几何检查仍正常生效。[沿用图层检查](ppt-design-system/references/page-composition.md#检查沿用的标题与强调图层)
 - **Schema、最小样例与扫描骨架**：新增 `ppt-design-system/schemas/style-grammar.schema.json`、`ppt-design-system/schemas/manuscript.schema.json`、可直接校验的最小样例 `examples/minimal-pack/`（及配套文稿、原文与映射样例），以及从扫描生成设计包骨架的 `extract_review.py scaffold`。[扫描骨架与校验](ppt-design-system/references/workflow.md#自动生成素材清单和覆盖表)
 - **设计包格式放宽与装饰容器检查**：支持填充/描边 8 位 hex 透明度（`#RRGGBBAA`，不使用 `rgba()`）、`box` 图层 `"shape": "rect" | "ellipse"`（PPTX 导出原生椭圆）及 `tokens.type.*.size`（单位 cqw）下限降至 `0.6`（16:9 `13.333 in` 画布约 `5.76 pt`，仅限短元信息）。`audit_replay.cjs` 兜底拦截小于 1px 的塌缩描边（`[stroke_too_thin]`）、大圆角退化矩形（`[rounded_rect_deformed]`）及未声明椭圆的拉伸圆点（`[dot_stretched]`），同时放行显式 `ellipse`。[工具与边界](ppt-design-system/references/reproducibility.md#工具与边界)
