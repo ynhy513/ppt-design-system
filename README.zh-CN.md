@@ -14,7 +14,7 @@
 
 Skill已内置[HTML排版规则](ppt-design-system/references/html-layout.md)：固定幻灯片比例、编辑器/图库响应式布局、媒体尺寸与离线编辑保存复验。不要求额外安装 Modern Web Guidance；渲染/导出的既有运行依赖仍需配置。
 
-最终批量稿可配合 `--verify-html` 与 `--original`、`--copy-map`、`--approval` 运行：仅当浏览器审计与原文文案复验同时通过时，Make 才记录 `layout_checked`；缺对照或待批准时最高为 `draft`，失败时保留 `rejected` 诊断报告。字阶/几何继承、已声明的 `font_substitution`、装饰容器描边/形状检查与必要视觉家族绑定沿共享复验路径执行；技术通过后仍需视觉及所需原生格式复核。
+最终批量稿可配合 `--verify-html` 与 `--original`、`--copy-map` 及可选 `--approval`（存在文案差异时必传）运行：仅当浏览器审计与原文文案复验同时通过时，Make 才记录 `layout_checked`；缺对照或待批准时最高为 `draft`，失败时保留 `rejected` 诊断报告。字阶/几何继承、已声明的 `font_substitution`、装饰容器描边/形状检查与必要视觉家族绑定沿共享复验路径执行；技术通过后仍需视觉及所需原生格式复核。
 
 ## 工作流程
 

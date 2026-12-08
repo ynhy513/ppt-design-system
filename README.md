@@ -14,7 +14,7 @@ This is a skill for coding agents with local file and shell access. The agent re
 
 [HTML layout rules](ppt-design-system/references/html-layout.en.md) ship with the Skill: fixed slide proportions, responsive editor/gallery layout, media sizing and offline edit/save checks. No separate Modern Web Guidance installation is required; the documented rendering/export dependencies still apply.
 
-Final batch drafts can run `--verify-html` together with `--original`, `--copy-map`, and `--approval`: Make records `layout_checked` only when both browser audit and copy-fidelity checks pass, capping unverified or unapproved runs at `draft` and retaining failed `rejected` reports. Reviewed type/geometry, declared `font_substitution`, motif stroke/shape checks, and required visual-family bindings run through the shared workflow; a technical pass still needs visual and requested native-format review.
+Final batch drafts can run `--verify-html` together with `--original`, `--copy-map`, and optional `--approval` (required when copy differences exist): Make records `layout_checked` only when both browser audit and copy-fidelity checks pass, capping unverified or unapproved runs at `draft` and retaining failed `rejected` reports. Reviewed type/geometry, declared `font_substitution`, motif stroke/shape checks, and required visual-family bindings run through the shared workflow; a technical pass still needs visual and requested native-format review.
 
 ## How it works
 

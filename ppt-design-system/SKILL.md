@@ -72,9 +72,10 @@ Deliver via batch build or local interactive editor using the confirmed `manuscr
 - **Local editor (live PPTX/PDF export):**
   ```bash
   python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
-    --assets ./content-assets --inheritance-review inherited-layout.json --name "Presentation"
+    --assets ./content-assets --inheritance-review inherited-layout.json \
+    [--original original.txt --copy-map copy-map.json [--approval copy-approval.json]] --name "Presentation"
   ```
-  Editor downloads without copy check/approval (or after in-browser edits, which invalidate prior approval) stay `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py` (passing `--edits`) to finalize.
+  Missing comparison/required approval or in-browser edits (which invalidate prior approval) cap exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py` (`--edits`) to finalize.
 
 **Done means:**
 - `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.
