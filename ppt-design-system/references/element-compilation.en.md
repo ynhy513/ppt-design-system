@@ -38,6 +38,11 @@ Before recipes, complete [whole-page observation](page-composition.en.md). Attac
 
 `recipes` bind a chapter relationship and optional `variant` to a pack `pattern`. Trace layers to reviewed elements. Allocate slots/capacity through `fields`, `items`, `limits`. `layout` describes first focus, primary/secondary placement, alignment/offsets and image role/omission; implement it in `pattern`. Character limits are preliminary; browser rendering determines fit. The system owns positions, colors, type and motifs.
 
+Compiler grammar rules (`compile_story.py`):
+- `elements.<name>.tokens` must list token IDs that exist in `element-catalog.json` `tokens` and are attached to at least one of that element's listed `objects`.
+- `recipes.<name>.use_elements` must collectively cover **all top-level layer IDs** in `pattern.layers` (including every decorative `box`, `line`, `curve`, `text`, `image`, and `motif` layer, plus `focus`; `kind: "background"` maps to `[]`).
+- `recipes.<name>.limits` keys must exactly match the `design-system.json` pattern's **slot IDs** (the mapped target values in `recipes.<name>.fields` and `recipes.<name>.items[]`), not the manuscript's `fields`/`items` field names.
+
 ## 3. Read, match and extend
 
 Inputs are original copy and a pack; outputs are separate `storyboard.json` and `compile-report.json`. `STYLE.md` explains design, `element-catalog.json` records evidence, `style-grammar.json` selects recipes and `design-system.json` renders them. Production assets live under the current asset root while preserving source paths/fingerprints.

@@ -13,7 +13,7 @@ python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-c
 
 遇到空白 PPTX 占位符，查看 `placeholder-type` token。它按来源区分匹配版式和母版文本样式的首级候选字阶、字族、字重、斜体和对齐；可见文字属性仍查 `type`。这些候选不是完整的 PowerPoint 样式计算，落稿时仍要核对实际渲染、字体环境和行距。
 
-浏览器检查可选，使用 Node.js、Playwright 与 Chromium。在仓库根目录安装 Playwright 并运行 `npx playwright install chromium` 后，即可用 `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html` 检查。也可以通过 `REPLAY_PLAYWRIGHT_PACKAGE` 和 `REPLAY_CHROMIUM` 指向已有的安装。
+浏览器检查可选，使用 Node.js、Playwright 与 Chromium。在仓库根目录安装 Playwright 并运行 `npx playwright install chromium` 后，即可用 `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html` 检查。当技能或仓库目录只读时，可在外部独立目录安装 Playwright（`npm install --prefix /path/to/pw-env playwright && npx --prefix /path/to/pw-env playwright install chromium`），再将 `REPLAY_PLAYWRIGHT_PACKAGE` 设为 `/path/to/pw-env/node_modules/playwright`（如需指定已有浏览器可执行文件，同时设置 `REPLAY_CHROMIUM`）。也可以通过这两个环境变量指向已有安装。
 
 参考依赖平涂色场时，用实际单页截图及已审阅区间运行 `python ppt-design-system/scripts/check_color_fields.py color-review.json --out color-report.json`，见[颜色职责与评审格式](color-language.md)。这是按需复验，不改变既有设计包或 Make 命令；没有评审范围时不宣称颜色面积已自动验收。
 
@@ -81,7 +81,7 @@ python ppt-design-system/scripts/package_design.py examples/minimal-pack
 
 结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。可参考最小可运行样例 `examples/minimal-pack/`（及外侧 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）。
 
-命令检查目录、语法、素材指纹及登记的来源链接。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
+命令检查目录、语法、素材指纹及登记的来源链接。`--out` 遇到已存在的 `.zip` 会拒绝覆盖（退出码 `2`，需先删除旧包或换新路径）。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
 
 ## 原文与可见文案对照
 
@@ -106,7 +106,9 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --approval copy-approval.json --out out/copy-report.json
 ```
 
-- `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 Unicode 码点区间 `fragments`，用 RFC 6901 JSON Pointer `path` 定位文稿槽位、用 `page` 与 `layers` 定位固定模板文字，并标明 `"origin": "source"` 或 `"added"`：
+向 `check_manuscript_copy.py` 传入 `--html` 时也会调用 Node 与 Playwright/Chromium（同样读取 `--node`、`REPLAY_PLAYWRIGHT_PACKAGE` 与 `REPLAY_CHROMIUM`）。
+
+- `copy-map.json`（`version: 1`）必须从下标 `0` 到文件末尾无缝覆盖 `original.txt` 的全部非空白 Unicode 码点（不可有缺口或重叠）并拆为 `fragments`，再用 RFC 6901 JSON Pointer `path` 定位文稿槽位、用 `page` 与 `layers` 定位固定模板文字，标明 `"origin": "source"` 或 `"added"`。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费字符会触发片段缺口或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
   ```json
   {
     "version": 1,
@@ -119,7 +121,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
     ]
   }
   ```
-- 比对仅对换行、空白与全半角字符做有限归一；原文遗漏（`omitted`）、未映射新增（`added`）、改写（`rewritten`）、模板遗留字（`template_text`）及渲染偏差（`rendered_mismatch`）均会被拦截（自动页码豁免，页脚文字计入）。
+- 比对仅对换行、空白与全半角字符做有限归一；原文遗漏（`omitted`）、未映射新增（`added`）、改写（`rewritten`）、模板遗留字（`template_text`）及渲染偏差（`rendered_mismatch`）均会被拦截。编辑器工具栏计数等非幻灯片 UI 不计入正文；当前不提供可配置的自动幻灯片页码图层，手动写入稿件槽位或固定模板图层的 `01`–`04`／`folio` 等页码均按普通可见文案核对（若原文已有该页码则按 `"source"` 映射，否则须标为 `"origin": "added"` 并取得有效用户批准，不因字段名或数字形式豁免）；幻灯片页脚同样计入。
 - `"origin": "added"` 仅算披露。若文稿与原文零差异，无需批准文件即可通过；存在已披露的新增或模板字时，必须展示给用户并取得明确批准文件 `copy-approval.json`（任何改稿或 `--edits` 变更都会使旧批准自动失效）：
   ```json
   {

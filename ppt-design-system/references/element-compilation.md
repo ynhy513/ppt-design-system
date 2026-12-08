@@ -38,6 +38,11 @@ PDF 中的角色可能全部由路径与裁切组组成，没有图片流。先�
 
 配方 `recipes` 将章节关系和可选 `variant` 绑定到设计包中的 `pattern`。每个图层可追到已评审元素。用 `fields`、`items` 和 `limits` 分配内容槽与容量。`layout` 写明第一眼落点、主次位置关系、对齐与偏移、图片任务或省略条件，并在 `pattern` 中实际落实。数字上限用于初筛，文字成像由浏览器检查。设计包负责实际位置、颜色、字阶及共享图形。
 
+编译器语法校验约束（`compile_story.py`）：
+- `elements.<name>.tokens` 中的每个 token ID 必须存在于 `element-catalog.json` 的 `tokens` 中，且挂在该元素列出的具体 `objects` 上。
+- `recipes.<name>.use_elements` 必须合力覆盖目标 `pattern.layers` 中的**全部顶层图层 ID**（包括所有装饰性 `box`、`line`、`curve`、`text`、`image`、`motif` 图层以及 `focus`；`kind: "background"` 对应空列表 `[]`）。
+- `recipes.<name>.limits` 的键名必须是 `design-system.json` 对应版式的**槽位 ID**（即 `recipes.<name>.fields` 与 `recipes.<name>.items[]` 映射后的目标槽位名），而不是文稿里 `fields` 或 `items` 的字段名。
+
 ## 3. 读稿、匹配和延展
 
 生产复用的输入是原文与设计包，输出是独立的 `storyboard.json` 和 `compile-report.json`。设计包中的 `STYLE.md` 供人和 AI 理解设计语言，`element-catalog.json` 记录证据，`style-grammar.json` 管匹配，`design-system.json` 管渲染。生产用素材放在本次素材根目录，保留来源包的原始路径和指纹。

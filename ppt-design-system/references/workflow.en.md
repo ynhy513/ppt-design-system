@@ -13,7 +13,7 @@ Scanning records the source fingerprint, object positions, layers, styles and me
 
 For blank PPTX placeholders, inspect `placeholder-type` tokens. They distinguish first-level type-size, family, weight, italic and alignment candidates from the matching layout and master text styles. Visible text properties remain in `type`. These candidates are not a complete PowerPoint style calculation; check actual rendering, available fonts and leading when placing text.
 
-Optional browser checks require Node.js, Playwright and Chromium. Install Playwright in the repository root and run `npx playwright install chromium`, then `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html`. Existing installations can be selected with `REPLAY_PLAYWRIGHT_PACKAGE` and `REPLAY_CHROMIUM`.
+Optional browser checks require Node.js, Playwright and Chromium. Install Playwright in the repository root and run `npx playwright install chromium`, then `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html`. When the skill or repository directory is read-only, install Playwright into an external directory (`npm install --prefix /path/to/pw-env playwright && npx --prefix /path/to/pw-env playwright install chromium`) and set `REPLAY_PLAYWRIGHT_PACKAGE=/path/to/pw-env/node_modules/playwright` (plus `REPLAY_CHROMIUM` for an existing browser binary). Existing installations can be selected with the same two environment variables.
 
 For references defined by flat-color fields, run `python ppt-design-system/scripts/check_color_fields.py color-review.json --out color-report.json` on actual slide screenshots and reviewed bounds. See [color roles and review format](color-language.en.md). This optional check changes neither the pack nor Make commands. Without reviewed regions, do not claim automatic color-area acceptance.
 
@@ -81,7 +81,7 @@ python ppt-design-system/scripts/package_design.py examples/minimal-pack
 
 Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a minimal valid pack and runnable example.
 
-The command checks structure, syntax, asset fingerprints and declared source links. A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+The command checks structure, syntax, asset fingerprints and declared source links. `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
 
 ## Copy fidelity check
 
@@ -106,7 +106,9 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --approval copy-approval.json --out out/copy-report.json
 ```
 
-- `copy-map.json` (`version: 1`) splits `original.txt` into non-overlapping Unicode code-point `fragments` and maps every manuscript slot (`path` via RFC 6901 JSON Pointer) or fixed template layer (`page` + `layers`) with `"origin": "source"` or `"added"`:
+Passing `--html` to `check_manuscript_copy.py` also invokes Node + Playwright/Chromium (using `--node`, `REPLAY_PLAYWRIGHT_PACKAGE`, and `REPLAY_CHROMIUM` as above).
+
+- `copy-map.json` (`version: 1`) splits `original.txt` seamlessly from index `0` to the end across all non-whitespace Unicode code points (no gaps or overlaps) into `fragments`, and maps every manuscript slot (`path` via RFC 6901 JSON Pointer) or fixed template layer (`page` + `layers`) with `"origin": "source"` or `"added"`. If `original.txt` contains notes, role labels, or layout instructions, unused text will fail fragment coverage or appear as `omitted` diffs awaiting approval—put only on-slide source copy in `original.txt` for zero-diff runs:
   ```json
   {
     "version": 1,
@@ -119,7 +121,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
     ]
   }
   ```
-- Comparison normalizes only line breaks, whitespace, and full/half-width characters; omitted fragments, unmapped additions, rewrites, unmapped template labels, and rendered HTML/PPTX mismatches are flagged (auto-generated slide numbers are exempt; footer text is checked).
+- Comparison normalizes only line breaks, whitespace, and full/half-width characters; omitted fragments, unmapped additions, rewrites, unmapped template labels, and rendered HTML/PPTX mismatches are flagged. Non-slide editor UI (such as toolbar counters) is excluded, while there is no configurable automatic slide-number layer: manual page numbers or `folio` values (such as `01`–`04`) placed in manuscript slots or fixed template layers are checked as visible copy regardless of field name or numeric format (map them as `"source"` if already in `original.txt`, or disclose as `"origin": "added"` with user approval); slide footer text is also checked.
 - `"origin": "added"` is disclosure only. Zero-diff manuscripts pass without an approval file; when disclosed additions or template labels exist, present them to the user and obtain an explicit `copy-approval.json` (any edit to copy, original text, mapping, or `--edits` invalidates prior approval):
   ```json
   {
