@@ -106,6 +106,8 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --approval copy-approval.json --out out/copy-report.json
 ```
 
+仅当重放或复验由 `--inheritance-review` 生成的**旧格式**继承补丁 `edits.json` 时（普通调用与新格式补丁无需此参数），`check_manuscript_copy.py`、`make_deck.py` 与 `serve_deck.py` 均支持可选 `--legacy-review-sha256`，且必须同时传入 `--edits` 与同一份原 `--inheritance-review`。该摘要必须来自独立保存的验收记录、不可改历史归档或可信方保存的原始 `inherited-layout.json` 副本；补丁自报或现场计算当前待验证文件的哈希均不能单独证明来源，缺独立原始摘要或摘要不匹配时不能当作已验证。校验通过时，程序会核对摘要、执行既有继承检查并重算旧 base，同时保留原补丁字节与旧 `copy-approval.json` 绑定（不会自动生成批准）。
+
 向 `check_manuscript_copy.py` 传入 `--html` 时也会调用 Node 与 Playwright/Chromium（同样读取 `--node`、`REPLAY_PLAYWRIGHT_PACKAGE` 与 `REPLAY_CHROMIUM`）。
 
 - `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 `fragments`，必须覆盖原文中的每个非空白 Unicode 字符（允许开头、片段之间和末尾存在仅含空白的间隙，禁止重叠及遗漏非空白字符），并映射所有实际可见文案目标——以 RFC 6901 JSON Pointer `path` 定位文稿可见文案，或以 `page` 与 `layers` 定位固定模板文字——标明 `"origin": "source"` 或 `"added"`（空槽 `""`、图片路径及仅控制装饰下划线的值不必映射）。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费的非空白字符会触发片段校验失败或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
@@ -160,7 +162,7 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 
 如果请求最初只有风格名或描述，Make 与 `serve_deck.py` 都传入 `--style-request original-request.txt --style-selection style-selection.json`。[参考前置检查](style-preflight.md)在制作前核对研究与选型证据，输出 `style-selection-report.json`。委托选型和使用生成背景都不豁免参考研究。已有具体参考或明确批准沿用时，保留原命令。
 
-复用参考设计时，制作和本地编辑命令均传入 `--inheritance-review inherited-layout.json`，见[复验清单](page-composition.md#检查沿用的标题与强调图层)。
+复用参考设计时，制作和本地编辑命令均传入 `--inheritance-review inherited-layout.json`，见[复验清单](page-composition.md#检查沿用的标题与强调图层)（重放带 `--inheritance-review` 的旧格式 `edits.json` 补丁时，另按上文传入来自独立原始记录的 `--legacy-review-sha256`）。
 
 - `deck.html` 是可离线打开的演示和编辑入口。默认一页一屏，支持翻页及全屏。点击编辑，再点页面上的图层或从列表选择。拖动或用右下角控制点缩放，右侧可输入精确坐标、改槽位文字和替换图片。组件内文字可单独改，组件位置和大小按组处理。换图支持 6 MiB 以内的 PNG、JPEG 或 WebP。
 - 修改可存于当前浏览器。另存 HTML 会携带修改并继续可编辑。导出修改会得到 `edits.json`，可导入同一份演示，或用上面的命令重新生成 PPTX 和静态预览。重建应使用原设计包与 `manuscript.json`（连同 `original.txt`、`copy-map.json` 及当前有效的 `copy-approval.json`）；源设计包和原始输入作为编辑基线。
