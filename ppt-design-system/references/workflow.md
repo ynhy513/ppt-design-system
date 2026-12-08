@@ -108,7 +108,7 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
 
 向 `check_manuscript_copy.py` 传入 `--html` 时也会调用 Node 与 Playwright/Chromium（同样读取 `--node`、`REPLAY_PLAYWRIGHT_PACKAGE` 与 `REPLAY_CHROMIUM`）。
 
-- `copy-map.json`（`version: 1`）必须从下标 `0` 到文件末尾无缝覆盖 `original.txt` 的全部非空白 Unicode 码点（不可有缺口或重叠）并拆为 `fragments`，再用 RFC 6901 JSON Pointer `path` 定位文稿槽位、用 `page` 与 `layers` 定位固定模板文字，标明 `"origin": "source"` 或 `"added"`。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费字符会触发片段缺口或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
+- `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 `fragments`，必须覆盖原文中的每个非空白 Unicode 字符（允许开头、片段之间和末尾存在仅含空白的间隙，禁止重叠及遗漏非空白字符），并映射所有实际可见文案目标——以 RFC 6901 JSON Pointer `path` 定位文稿可见文案，或以 `page` 与 `layers` 定位固定模板文字——标明 `"origin": "source"` 或 `"added"`（空槽 `""`、图片路径及仅控制装饰下划线的值不必映射）。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费的非空白字符会触发片段校验失败或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
   ```json
   {
     "version": 1,
