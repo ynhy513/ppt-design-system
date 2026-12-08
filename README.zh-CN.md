@@ -28,9 +28,21 @@ Skill已内置[HTML排版规则](ppt-design-system/references/html-layout.md)：
 
 ## 快速开始
 
-1. 克隆或下载仓库，放入 Agent 的工作目录。
-2. 准备 Python 3.11 并安装[运行依赖](ppt-design-system/references/workflow.md)。
-3. 让 Agent 读取 [SKILL.md](ppt-design-system/SKILL.md)。工具支持技能安装时，复制整个 `ppt-design-system/` 文件夹到技能目录，再调用 `$ppt-design-system`。
+支持两种使用入口：
+
+1. **从仓库工作副本运行（适合直接跑自带样例）：**
+   克隆或下载仓库，准备 Python 3.11 并安装[运行依赖](ppt-design-system/references/workflow.md)，然后让 Agent 读取 [SKILL.md](ppt-design-system/SKILL.md)。设计包与稿件 schema 位于 `ppt-design-system/references/design-system.schema.json`、`ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`，最小可运行样例位于 `ppt-design-system/` 外层的 `examples/minimal-pack/`：
+   ```bash
+   python ppt-design-system/scripts/package_design.py examples/minimal-pack
+   python ppt-design-system/scripts/make_deck.py examples/minimal-pack examples/minimal-manuscript.json \
+     --original examples/minimal-original.txt --copy-map examples/minimal-copy-map.json \
+     --verify-html --out ./minimal-build
+   ```
+2. **仅复制 `ppt-design-system/` 到技能目录独立安装：**
+   将整个 `ppt-design-system/` 文件夹复制到工具的技能目录（例如 `~/.agents/skills/ppt-design-system`）并调用 `$ppt-design-system`。命令中的 `ppt-design-system/` 替换为实际安装路径（`SKILL_DIR`）；各 schema 仍在 `SKILL_DIR` 内，而 `examples/` 位于仓库外层，未随技能目录复制。如需在独立安装目录下跑最小样例，请把仓库里的 `examples/` 一并复制到当前工作目录后执行：
+   ```bash
+   python /path/to/skills/ppt-design-system/scripts/package_design.py ./examples/minimal-pack
+   ```
 
 也可以直接把参考和文稿交给 Codex，用下面这段话开始。
 
