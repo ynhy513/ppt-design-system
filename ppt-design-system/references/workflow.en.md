@@ -110,9 +110,26 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   }
   ```
 - Comparison normalizes only line breaks, whitespace, and full/half-width characters; omitted fragments, unmapped additions, rewrites, unmapped template labels, and rendered HTML/PPTX mismatches are flagged (auto-generated slide numbers are exempt; footer text is checked).
-- `"origin": "added"` is disclosure only. Present disclosed additions to the user and obtain an explicit `copy-approval.json` (`decision: "approved"`, `approved_by`, `approved_at`, `evidence`, `inputs` SHA-256s, `diff_sha256`, `approved_change_ids`). Any edit to copy, original text, mapping, or `--edits` invalidates prior approval.
+- `"origin": "added"` is disclosure only. Zero-diff manuscripts pass without an approval file; when disclosed additions or template labels exist, present them to the user and obtain an explicit `copy-approval.json` (any edit to copy, original text, mapping, or `--edits` invalidates prior approval):
+  ```json
+  {
+    "version": 1,
+    "decision": "approved",
+    "approved_by": "<actual approver>",
+    "approved_at": "<ISO 8601 timestamp with offset>",
+    "evidence": "<reference to user approval message>",
+    "inputs": {
+      "original_sha256": "<sha256>",
+      "manuscript_sha256": "<sha256>",
+      "copy_map_sha256": "<sha256>",
+      "edits_sha256": null
+    },
+    "diff_sha256": "<sha256>",
+    "approved_change_ids": ["<approved change id>"]
+  }
+  ```
 - Use `""` for intentionally empty slots: HTML, editor, audit, and PPTX skip the slot cleanly without creating empty boxes.
-- Standalone `check_manuscript_copy.py` returns `0` (`passed`), `1` (`draft`: missing comparison, unapproved diffs, or stale approval), or `2` (`rejected`: invalid inputs, hash/pointer error, or rendered mismatch). In `make_deck.py`, pass `--original`, `--copy-map`, and `--approval`; reaching `layout_checked` requires both `--verify-html` and copy `passed` (missing comparison or unapproved diffs cap status at `draft`). Rasterized text inside bitmaps and Office-specific layout adjustments still require visual inspection.
+- Standalone `check_manuscript_copy.py` returns `0` (`passed`), `1` (`draft`: missing comparison, unapproved diffs, or stale approval), or `2` (`rejected`: invalid inputs, hash/pointer error, or rendered mismatch). In `make_deck.py`, pass `--original`, `--copy-map`, and optional `--approval` (when changes exist); reaching `layout_checked` requires both `--verify-html` and copy `passed` (missing comparison or unapproved diffs cap status at `draft`). Editor downloads without copy check/approval (or after in-browser edits) stay `draft`; re-run `check_manuscript_copy.py` with `--edits` on exported files to finalize. Rasterized text inside bitmaps and Office-specific layout adjustments still require visual inspection.
 
 ## Produce and edit a complete deck
 

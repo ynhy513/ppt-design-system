@@ -110,9 +110,26 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   }
   ```
 - 比对仅对换行、空白与全半角字符做有限归一；原文遗漏（`omitted`）、未映射新增（`added`）、改写（`rewritten`）、模板遗留字（`template_text`）及渲染偏差（`rendered_mismatch`）均会被拦截（自动页码豁免，页脚文字计入）。
-- `"origin": "added"` 仅算披露。必须将披露后的新增/改动展示给用户，取得明确批准文件 `copy-approval.json`（绑定 `original_sha256`、`manuscript_sha256`、`copy_map_sha256`、`edits_sha256` 与 `diff_sha256`）；任何改稿都会使旧批准自动失效。
+- `"origin": "added"` 仅算披露。若文稿与原文零差异，无需批准文件即可通过；存在已披露的新增或模板字时，必须展示给用户并取得明确批准文件 `copy-approval.json`（任何改稿或 `--edits` 变更都会使旧批准自动失效）：
+  ```json
+  {
+    "version": 1,
+    "decision": "approved",
+    "approved_by": "<实际批准用户>",
+    "approved_at": "<带时区的 ISO 8601 时间>",
+    "evidence": "<用户明确批准这些差异的消息或记录引用>",
+    "inputs": {
+      "original_sha256": "<sha256>",
+      "manuscript_sha256": "<sha256>",
+      "copy_map_sha256": "<sha256>",
+      "edits_sha256": null
+    },
+    "diff_sha256": "<sha256>",
+    "approved_change_ids": ["<获准差异 ID>"]
+  }
+  ```
 - 刻意留空的槽位请传 `""`：HTML、编辑器、内容与版式审计及 PPTX 均会跳过该槽位，不生成空框。
-- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 传入 `--original`、`--copy-map` 与 `--approval` 时，只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照或待批准时最高为 `draft`。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
+- 独立运行 `check_manuscript_copy.py` 返回 `0`（`passed`）、`1`（`draft`：缺对照、未批准或批准失效）或 `2`（`rejected`：输入/哈希/指针错误或实际产物偏离）。在 `make_deck.py` 传入 `--original`、`--copy-map` 及可选 `--approval`（有差异时必传）时，只有同时通过 `--verify-html` 与文案 `passed` 才可达到 `layout_checked`；缺对照或待批准时最高为 `draft`。本地编辑页未接入文案核对与批准的导出（或页面内改字导致旧批准失效后）仍只能算 `draft`，导出后可带 `--edits` 跑 `check_manuscript_copy.py` 复验。烧录在位图中的文字及 Office 客户端自动版式效果仍需人工目视核对。
 
 ## 制作并编辑整套演示
 

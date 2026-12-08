@@ -5,7 +5,7 @@ description: Extract reusable design packs from references, compose confirmed ma
 
 # PPT-design-system
 
-Use this skill to build reusable presentation design packs and editable HTML / native PPTX decks. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, `examples/minimal-copy-map.json`), [design-system schema](references/design-system.schema.json), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json` before editing JSON.
+Use this skill to build reusable presentation design packs and editable HTML / native PPTX decks. Run commands from the repository root (adjust `ppt-design-system/` if installed in another skills directory). Before editing JSON, inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, `examples/minimal-copy-map.json`), `ppt-design-system/references/design-system.schema.json` ([reproducibility guide](references/reproducibility.en.md)), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`.
 
 ## Choose a route
 
@@ -14,7 +14,7 @@ Use this skill to build reusable presentation design packs and editable HTML / n
 | Style name, brand, or IP only | [Style description only](#style-description-only) | User picks a rendered direction |
 | Reference PPTX, PDF, screenshot, or `design.md` | [Extract](#extract) | Validated source `design-pack.zip` + replay |
 | Approved pack + new copy / prose | [Reuse](#reuse) | Checked `manuscript.json`, `storyboard.json`, `compile-report.json` |
-| Reviewed pack + confirmed manuscript | [Make](#make) | `layout_checked` (`--verify-html` + copy `passed`) + visual/PPTX check |
+| Reviewed pack + confirmed `manuscript.json` | [Make](#make) | `layout_checked` (`--verify-html` + copy `passed`) + visual/PPTX check |
 
 ## Style description only
 
@@ -28,14 +28,17 @@ When given only a style description, brand, or IP without a concrete reference o
 
 For `design.md` or Markdown specs, use [Markdown input guidance](references/markdown-design.en.md) instead of scanning. For PPTX, PDF, or screenshots:
 
-1. Scan assets, coverage, and draft image decisions, then generate a skeleton ([workflow](references/workflow.en.md#automatic-asset-inventory-and-component-coverage)):
+1. Scan assets, coverage, and draft image decisions, then scaffold a skeleton ([workflow](references/workflow.en.md#automatic-asset-inventory-and-component-coverage)):
    ```bash
    python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
    python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
    ```
-   `scaffold` fills only known scan metadata and lists unresolved fields; fill layout rules manually without inventing unverified grammar.
-2. Inspect previews, [image roles](references/image-roles.en.md), [surface evidence](references/style-guide.en.md#surface-language-and-implementation), and [color fields](references/color-language.en.md) to complete `STYLE.md`, `design-system.json`, `element-catalog.json`, `style-grammar.json`, and `assets/`. Supported tokens include `#RRGGBB`/`#RRGGBBAA` (fill/stroke only; never on `text.ink`, `patterns.*.background`, or `AA=00` hiding), `box.shape` (`"rect"` or `"ellipse"`), and `font_size_cqw` down to `0.6` (`16:9` `13.333 in` => `1 cqw = 9.6 pt`, `0.6 cqw ≈ 5.76 pt`, short metadata only).
-3. Replay representative source pages with original copy (`design_replay.py` + `audit_replay.cjs`), then assess and package ([packaging rules](references/workflow.en.md#validate-a-deliverable-design-pack)):
+   `scaffold` fills only known scan metadata into `design-system.draft.json` and `style-grammar.draft.json`; it never infers layouts or recipes.
+2. Copy `element-catalog.json` and `assets/` from `extract-scan/` into `design-pack/`, complete `design-system.draft.json` / `style-grammar.draft.json` as `design-system.json` / `style-grammar.json`, and add `STYLE.md` using [image roles](references/image-roles.en.md), [surface evidence](references/style-guide.en.md#surface-language-and-implementation), and [color fields](references/color-language.en.md).
+   - Color tokens accept 6- or 8-digit hex only (`#RRGGBB`/`#RRGGBBAA`, never `rgba()`). Alpha is allowed only on fill/stroke, never on `text.ink`, `patterns.*.background`, or `AA=00` hiding.
+   - Declare `box.shape` as `"ellipse"` (with `radius` optional and ignored) for both true circles and deliberate ellipses; never fake circles with `"rect"` + large `radius`.
+   - `tokens.type.*.size` (in cqw) goes down to `0.6` (`16:9` `13.333 in` => `1 cqw = 9.6 pt`, `0.6 cqw ≈ 5.76 pt`) for short metadata only, not body copy.
+3. Replay representative pages with original copy (`design_replay.py` + `audit_replay.cjs`; see [replay command](references/reproducibility.en.md#tools-and-limits)), then assess and package ([packaging rules](references/workflow.en.md#validate-a-deliverable-design-pack)):
    ```bash
    python ppt-design-system/scripts/extract_review.py assess extract-scan --pack design-pack --out baseline-review
    python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
@@ -51,26 +54,27 @@ Keep the frozen source pack independent; put production adaptations in a working
    python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
      --original original.txt --copy-map copy-map.json --out copy-report.json
    ```
-   Any added copy or fixed template text must carry `"origin": "added"` (disclosure only). Present all additions/changes to the user and **stop until explicit user approval** (`copy-approval.json`, bound by content SHA-256 and invalidated by any edit). Without comparison or approval, status cannot exceed `draft`.
-3. Compile to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)). For visual-only storyboards, return page roles and placeholder slots before drafting copy ([storyboard guide](references/visual-storyboard.en.md)).
+   Zero-diff manuscripts pass without approval. Any added copy or fixed template text must carry `"origin": "added"` (disclosure only); present all additions/changes to the user and **stop until explicit approval** (`copy-approval.json`, bound by content SHA-256 and invalidated on edit). Without comparison or required approval, status caps at `draft`.
+3. Compile `manuscript.json` to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)). For visual-only storyboards, return page roles and placeholder slots before drafting copy ([storyboard guide](references/visual-storyboard.en.md)).
 4. Record layout/type adaptations in `inherited-layout.json` ([inheritance review](references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)). If the host lacks source fonts, declare `font_substitution` (`{"Font": {"to": "Replacement", "reason": "..."}}`) in `inherited-layout.json` instead of editing the source pack.
 
 ## Make
 
-Deliver via batch build or local interactive editor ([HTML rules](references/html-layout.en.md), [reproducibility](references/reproducibility.en.md)):
+Deliver via batch build or local interactive editor using the confirmed `manuscript.json` ([HTML rules](references/html-layout.en.md), [reproducibility](references/reproducibility.en.md)):
 
-- **Batch HTML + PPTX:**
+- **Batch HTML + PPTX** (`--approval` needed only when disclosed additions/changes exist):
   ```bash
-  python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+  python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
     --assets ./content-assets --inheritance-review inherited-layout.json \
-    --original original.txt --copy-map copy-map.json --approval copy-approval.json \
+    --original original.txt --copy-map copy-map.json [--approval copy-approval.json] \
     --verify-html --out ./build
   ```
 - **Local editor (live PPTX/PDF export):**
   ```bash
-  python ppt-design-system/scripts/serve_deck.py design-pack.zip confirmed-manuscript.json \
+  python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
     --assets ./content-assets --inheritance-review inherited-layout.json --name "Presentation"
   ```
+  Editor downloads without copy check/approval (or after in-browser edits, which invalidate prior approval) stay `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py` (passing `--edits`) to finalize.
 
 **Done means:**
 - `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.
