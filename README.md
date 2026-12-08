@@ -28,9 +28,21 @@ Final batch drafts can run `--verify-html` together with `--original`, `--copy-m
 
 ## Quick start
 
-1. Clone or download the repository into your agent's workspace.
-2. Set up Python 3.11 and the [runtime dependencies](ppt-design-system/references/workflow.en.md).
-3. Ask the agent to read [SKILL.md](ppt-design-system/SKILL.md). If your tool supports installed skills, copy the entire `ppt-design-system/` folder into its skills directory and invoke `$ppt-design-system`.
+Two ways to run:
+
+1. **From a repository checkout (recommended for running bundled examples):**
+   Clone or download the repository, set up Python 3.11 and the [runtime dependencies](ppt-design-system/references/workflow.en.md), and ask the agent to read [SKILL.md](ppt-design-system/SKILL.md). Schemas live at `ppt-design-system/references/design-system.schema.json`, `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`; the runnable minimal sample lives outside `ppt-design-system/` at `examples/minimal-pack/`:
+   ```bash
+   python ppt-design-system/scripts/package_design.py examples/minimal-pack
+   python ppt-design-system/scripts/make_deck.py examples/minimal-pack examples/minimal-manuscript.json \
+     --original examples/minimal-original.txt --copy-map examples/minimal-copy-map.json \
+     --verify-html --out ./minimal-build
+   ```
+2. **From an installed skill directory (`ppt-design-system/` copied alone):**
+   Copy the entire `ppt-design-system/` folder into your tool's skills directory (for example `~/.agents/skills/ppt-design-system`) and invoke `$ppt-design-system`. Replace `ppt-design-system/` in commands with your installed skill path (`SKILL_DIR`); the pack schemas stay inside `SKILL_DIR`, while `examples/` is at the repository root outside `ppt-design-system/`. Copy `examples/` into your project workspace if you want to run the minimal sample from an installed skill:
+   ```bash
+   python /path/to/skills/ppt-design-system/scripts/package_design.py ./examples/minimal-pack
+   ```
 
 With a reference:
 

@@ -136,9 +136,9 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
 直接在编辑页交付文件时，使用[本地编辑入口](#在编辑页直接导出)。以下命令适用于批量制作及单文件离线交付。
 
 ```bash
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --verify-html --out ./first-draft
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --edits ./edits.json --verify-html --out ./edited-draft
 ```
 
@@ -151,19 +151,19 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscri
 复用参考设计时，制作和本地编辑命令均传入 `--inheritance-review inherited-layout.json`，见[复验清单](page-composition.md#检查沿用的标题与强调图层)。
 
 - `deck.html` 是可离线打开的演示和编辑入口。默认一页一屏，支持翻页及全屏。点击编辑，再点页面上的图层或从列表选择。拖动或用右下角控制点缩放，右侧可输入精确坐标、改槽位文字和替换图片。组件内文字可单独改，组件位置和大小按组处理。换图支持 6 MiB 以内的 PNG、JPEG 或 WebP。
-- 修改可存于当前浏览器。另存 HTML 会携带修改并继续可编辑。导出修改会得到 `edits.json`，可导入同一份演示，或用上面的命令重新生成 PPTX 和静态预览。重建应使用原设计包与原确认稿。源设计包和确认稿作为编辑基线。
+- 修改可存于当前浏览器。另存 HTML 会携带修改并继续可编辑。导出修改会得到 `edits.json`，可导入同一份演示，或用上面的命令重新生成 PPTX 和静态预览。重建应使用原设计包与 `manuscript.json`（连同 `original.txt`、`copy-map.json` 及当前有效的 `copy-approval.json`）；源设计包和原始输入作为编辑基线。
 - `storyboard.md` 供审阅页序、任务和布局，`replay.html` 用于静态排版复核。HTML 的溢出提示检查文字槽，成稿还需看遮挡、焦点和阅读顺序。
 - PPTX 支持原生文字、形状、直线箭头、单段三次 Bézier 自由曲线、图片及组件分组。自由曲线可在 PowerPoint 中调整形状尺寸与描边，移动单个节点时线条留在原位。本分支试验支持[小型原生表格及带数据的条形图、折线图](composition-fit.md#原生数据图层)，现有行列的数据编辑与导出沿用同一命令。保真度和字体在目标 Office 验收，打开文件、局部编辑、保存并重开是单独的检查。
 
 ### 在编辑页直接导出
 
 ```bash
-python ppt-design-system/scripts/serve_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets [--original original.txt --copy-map copy-map.json [--approval copy-approval.json]] \
+python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
+  --assets ./content-assets --original original.txt --copy-map copy-map.json \
   --name 演示稿
 ```
 
-可选参数 `--original`、`--copy-map` 与 `--approval` 会在编辑页导出时同步复验文案：缺对照或待批准时导出最高为 `draft`，页面内任何编辑都会使旧批准失效（导出后可带 `--edits` 重跑 `check_manuscript_copy.py` 确认）。打开命令给出的本机链接即可开始编辑。右上角「导出」可下载当前稿的可编辑 PPTX 和 16:9 PDF，也可另存可离线编辑的 HTML。左右位置和宽高按画幅百分比填写。「撤销」可恢复最近一次拖动、缩放、文字编辑、换图、重置或导入。
+`--original`、`--copy-map` 与 `--approval`（存在已披露文案差异时一并传入 `--approval copy-approval.json`）均为可选参数，可在编辑页导出时同步复验文案：缺对照或待批准时导出最高为 `draft`，页面内任何编辑都会使旧批准失效（导出后可带 `--edits` 重跑 `check_manuscript_copy.py` 确认）。打开命令给出的本机链接即可开始编辑。右上角「导出」可下载当前稿的可编辑 PPTX 和 16:9 PDF，也可另存可离线编辑的 HTML。左右位置和宽高按画幅百分比填写。「撤销」可恢复最近一次拖动、缩放、文字编辑、换图、重置或导入。
 
 导出以点击时的编辑状态为准。PPTX 复用原生制作路径，PDF 使用 Chromium 输出一张幻灯片一页。PDF 需按前文安装 Node.js、Playwright 与 Chromium，也可设置 `REPLAY_PLAYWRIGHT_PACKAGE`、`REPLAY_CHROMIUM`，并用 `--node` 指定 Node.js。编辑页在服务运行期间可用，默认地址为 `http://127.0.0.1:8769/`。另存的单文件 HTML 可离线编辑，直接导出 PPTX/PDF 使用本机编辑入口。
 

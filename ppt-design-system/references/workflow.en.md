@@ -136,9 +136,9 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
 For delivery from the editing page, use the [local editor](#direct-export-from-the-editor). These commands suit batch production and portable-file delivery.
 
 ```bash
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --verify-html --out ./first-draft
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --edits ./edits.json --verify-html --out ./edited-draft
 ```
 
@@ -151,19 +151,19 @@ If the request began with only a style name/description, pass `--style-request o
 For reference-based reuse, pass `--inheritance-review inherited-layout.json` to production and local-editor commands. See the [review checklist](page-composition.en.md#check-inherited-titles-and-emphasis-layers).
 
 - `deck.html` is the offline presentation/editor. It starts with one slide per screen, navigation and full screen. Enable editing, then select a canvas layer or list entry. Drag/resize with the lower-right handle; enter exact geometry, slot text and replacement images in the sidebar. Component text edits independently; position/size changes apply to the group. Replacements support PNG, JPEG and WebP up to 6 MiB.
-- Edits can remain in the current browser. Save HTML includes them in an editable copy. Export edits produces `edits.json`, which can be reimported into the same deck or used by the command above to rebuild PPTX/static replay. Rebuild from the original pack and confirmed manuscript; these remain the editing baseline.
+- Edits can remain in the current browser. Save HTML includes them in an editable copy. Export edits produces `edits.json`, which can be reimported into the same deck or used by the command above to rebuild PPTX/static replay. Rebuild from the original pack and `manuscript.json` (with `original.txt`, `copy-map.json`, and any current `copy-approval.json`); these remain the editing baseline.
 - `storyboard.md` supports sequence/task/layout review; `replay.html` supports static layout checks. HTML overflow warnings check text slots; inspect occlusion, focus and reading order separately.
 - PPTX supports native text, shapes, straight arrows, single-segment cubic Bézier freeforms, pictures and groups. Curves allow size/stroke adjustment in PowerPoint; moving one node leaves the line in place. This branch experimentally supports [small native tables and data-linked bar/line charts](composition-fit.en.md#native-data-layers), using fixed-row/column data editing and the same export commands. Check fonts and fidelity in the target Office environment. Opening, editing, saving and reopening are separate checks.
 
 ### Direct export from the editor
 
 ```bash
-python ppt-design-system/scripts/serve_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets [--original original.txt --copy-map copy-map.json [--approval copy-approval.json]] \
+python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
+  --assets ./content-assets --original original.txt --copy-map copy-map.json \
   --name "Presentation"
 ```
 
-Optional `--original`, `--copy-map`, and `--approval` run the shared copy check during editor export: missing comparison or unapproved differences cap exports at `draft`, and any in-browser edit invalidates prior approval (re-run `check_manuscript_copy.py` with `--edits` to finalize). Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
+`--original`, `--copy-map`, and `--approval` (pass `--approval copy-approval.json` when disclosed copy differences exist) are optional flags that run the shared copy check during editor export: missing comparison or unapproved differences cap exports at `draft`, and any in-browser edit invalidates prior approval (re-run `check_manuscript_copy.py` with `--edits` to finalize). Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
 
 Exports use the edit state when clicked. PPTX uses native production; Chromium PDF puts one slide on each page. Install Node.js, Playwright and Chromium as above, or set `REPLAY_PLAYWRIGHT_PACKAGE`, `REPLAY_CHROMIUM` and `--node`. The editor runs while the server is active, by default at `http://127.0.0.1:8769/`. Saved single-file HTML edits offline; direct PPTX/PDF export uses the local server.
 

@@ -5,7 +5,10 @@ description: Extract reusable design packs from references, compose confirmed ma
 
 # PPT-design-system
 
-Use this skill to build reusable presentation design packs and editable HTML / native PPTX decks. Run commands from the repository root (adjust `ppt-design-system/` if installed in another skills directory). Before editing JSON, inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, `examples/minimal-copy-map.json`), `ppt-design-system/references/design-system.schema.json` ([reproducibility guide](references/reproducibility.en.md)), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`.
+Use this skill to build reusable presentation design packs and editable HTML / native PPTX decks.
+
+- **From a repository checkout (commands below):** run from the repo root; schemas are at `ppt-design-system/references/design-system.schema.json` ([reproducibility guide](references/reproducibility.en.md)), `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`, and the minimal runnable sample is `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, `examples/minimal-copy-map.json`).
+- **From an installed skill (`ppt-design-system/` copied alone):** replace `ppt-design-system/` with your installed skill path (`SKILL_DIR`); schemas stay inside `SKILL_DIR`, while `examples/` lives outside `ppt-design-system/` at repo root—copy `examples/` into your workspace if you want to run the sample there.
 
 ## Choose a route
 
@@ -14,7 +17,7 @@ Use this skill to build reusable presentation design packs and editable HTML / n
 | Style name, brand, or IP only | [Style description only](#style-description-only) | User picks a rendered direction |
 | Reference PPTX, PDF, screenshot, or `design.md` | [Extract](#extract) | Validated source `design-pack.zip` + replay |
 | Approved pack + new copy / prose | [Reuse](#reuse) | Checked `manuscript.json`, `storyboard.json`, `compile-report.json` |
-| Reviewed pack + confirmed `manuscript.json` | [Make](#make) | `layout_checked` (`--verify-html` + copy `passed`) + visual/PPTX check |
+| Reviewed pack + `manuscript.json` | [Make](#make) | `layout_checked` (`--verify-html` + copy `passed`) + visual/PPTX check |
 
 ## Style description only
 
@@ -60,22 +63,22 @@ Keep the frozen source pack independent; put production adaptations in a working
 
 ## Make
 
-Deliver via batch build or local interactive editor using the confirmed `manuscript.json` ([HTML rules](references/html-layout.en.md), [reproducibility](references/reproducibility.en.md)):
+Deliver via batch build or local interactive editor using `manuscript.json` ([HTML rules](references/html-layout.en.md), [reproducibility](references/reproducibility.en.md)):
 
-- **Batch HTML + PPTX** (`--approval` needed only when disclosed additions/changes exist):
+- **Batch HTML + PPTX:**
   ```bash
   python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
     --assets ./content-assets --inheritance-review inherited-layout.json \
-    --original original.txt --copy-map copy-map.json [--approval copy-approval.json] \
-    --verify-html --out ./build
+    --original original.txt --copy-map copy-map.json --verify-html --out ./build
   ```
+  When disclosed copy differences exist, also pass `--approval copy-approval.json`. `--inheritance-review`, `--original`, `--copy-map`, and `--approval` are optional flags; omitting comparison or required approval caps status at `draft`.
 - **Local editor (live PPTX/PDF export):**
   ```bash
   python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
     --assets ./content-assets --inheritance-review inherited-layout.json \
-    [--original original.txt --copy-map copy-map.json [--approval copy-approval.json]] --name "Presentation"
+    --original original.txt --copy-map copy-map.json --name "Presentation"
   ```
-  Missing comparison/required approval or in-browser edits (which invalidate prior approval) cap exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py` (`--edits`) to finalize.
+  Pass `--approval copy-approval.json` too when copy differences exist. Omitting comparison/required approval or making in-browser edits (which invalidate prior approval) caps exports at `draft`; re-check exported HTML/PPTX with `check_manuscript_copy.py --edits` to finalize.
 
 **Done means:**
 - `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.
