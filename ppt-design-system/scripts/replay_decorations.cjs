@@ -16,7 +16,8 @@ function checkDecorations(slides) {
   const minStroke = path => {
     const style = getComputedStyle(path);
     if (!visible(path) || ['none', 'transparent'].includes(style.stroke) ||
-        /,\s*0\s*\)$/.test(style.stroke) || Number(style.strokeOpacity) === 0) return Infinity;
+        /^rgba\((?:[^,]*,){3}\s*0(?:\.0+)?\s*\)$|\/\s*0(?:\.0+)?%?\s*\)$/.test(style.stroke) ||
+        Number(style.strokeOpacity) === 0) return Infinity;
     const stroke = parseFloat(style.strokeWidth);
     if (style.vectorEffect === 'non-scaling-stroke') return stroke;
     const matrix = path.getScreenCTM(), length = path.getTotalLength();

@@ -151,7 +151,8 @@ def test_copy_gate_reads_both_artifacts_and_invalidates_test_approval(tmp_path, 
     deck.slides[0].shapes[1].text_frame.text = "FORGED FOOTER"
     deck.save(changed_pptx)
     manuscript = load(args.manuscript)
-    result = report_copy(args, manuscript, model=pack_model(pack, manuscript, None),
+    model, _, _ = pack_model(pack, manuscript, None)
+    result = report_copy(args, manuscript, model=model,
                          html=[changed_html], pptx=changed_pptx)
     assert result["status"] == "rejected"
     assert {row["file"] for row in result["rendered_changes"]} == {changed_html.name, changed_pptx.name}

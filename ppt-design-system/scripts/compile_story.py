@@ -12,7 +12,13 @@ SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 
 
 def check_grammar(system, catalog, grammar, contracts):
-    validate(grammar, load(SCHEMAS / "style-grammar.schema.json"))
+    try:
+        validate(grammar, load(SCHEMAS / "style-grammar.schema.json"))
+    except ValidationError as error:
+        path = list(error.absolute_path)
+        if len(path) >= 3 and path[0] == "recipes" and path[2] == "limits":
+            raise ValueError(f"Invalid capacity limits at {'/'.join(map(str, path))}: {error.message}") from None
+        raise
     require(grammar["version"] == 1 and catalog["version"] == 1, "Unsupported catalog or grammar")
     require(system["source"]["sha256"] == catalog["source_sha256"] == grammar["source_sha256"],
             "Catalog, grammar and system must describe the same source")
@@ -29,8 +35,8 @@ def check_grammar(system, catalog, grammar, contracts):
         require(all(catalog["objects"][ref]["page"] in families[element["family"]]["pages"]
                     for ref in element["objects"]), f"Mixed source families on element: {key}")
         available = {token for ref in element["objects"] for token in catalog["objects"][ref]["tokens"]}
-        require(element["tokens"] and all(token in available and token in catalog["tokens"]
-                                          for token in element["tokens"]), f"Unresolved visual tokens on: {key}")
+        unresolved = set(element["tokens"]) - (available & catalog["tokens"].keys())
+        require(not unresolved, f"Unresolved visual tokens on: {key} (elements/{key}/tokens): {', '.join(sorted(unresolved))}")
         require(element["relations"] and element["use"].strip(), f"Missing applicability on element: {key}")
         if element["status"] == "extended":
             require(element.get("change", "").strip(), f"Explain the extension on element: {key}")
@@ -46,7 +52,8 @@ def check_grammar(system, catalog, grammar, contracts):
             spec = elements[element]
             require(recipe["relation"] in spec["relations"] and spec["family"] == family,
                     f"Incompatible element on {key}: {element}")
-            require(not (set(layers) - ids), f"Unknown layer binding on {key}: {element}")
+            unknown = set(layers) - ids
+            require(not unknown, f"Unknown layer binding on {key}/{element}: {', '.join(sorted(unknown))}")
             if spec["kind"] == "background":
                 backdrop = families[family].get("backdrop")
                 evidence = system["evidence"].get(backdrop["evidence"]) if backdrop else None
@@ -57,15 +64,26 @@ def check_grammar(system, catalog, grammar, contracts):
             else:
                 require(layers, f"Missing layer binding on {key}: {element}")
             covered.update(layers)
-        require(covered == ids and recipe["focus"] in covered, f"Unbound layout layers on recipe: {key}")
+        unbound = []
+        if missing := ids - covered:
+            unbound.append("unbound layers " + ", ".join(sorted(missing)))
+        if recipe["focus"] not in covered:
+            unbound.append("unbound focus " + recipe["focus"])
+        require(not unbound, f"Unbound layout layers on recipe: {key}: {'; '.join(unbound)}")
         family_backdrop = families[family].get("backdrop")
         require(not family_backdrop or any(elements[element]["kind"] == "background" for element in uses),
                 f"Recipe must identify its fixed background: {key}")
         mapped = [*recipe["fields"].values(), *(slot for row in recipe["items"] for slot in row.values())]
         require(len(mapped) == len(set(mapped)) and set(mapped) == slots.keys(), f"Invalid slot mapping: {key}")
-        require(recipe["limits"].keys() == slots.keys() and all(
-            type(limit) is int and 1 <= limit <= 600 for limit in recipe["limits"].values()
-        ), f"Invalid capacity limits: {key}")
+        limits = recipe["limits"]
+        invalid = []
+        if missing := slots.keys() - limits.keys():
+            invalid.append("missing slots " + ", ".join(sorted(missing)))
+        if unexpected := limits.keys() - slots.keys():
+            invalid.append("unknown slots " + ", ".join(sorted(unexpected)))
+        if bad := [slot for slot, limit in sorted(limits.items()) if type(limit) is not int]:
+            invalid.append("expected integer at " + ", ".join(f"recipes/{key}/limits/{slot}" for slot in bad))
+        require(not invalid, f"Invalid capacity limits: {key} (recipes/{key}/limits): {'; '.join(invalid)}")
 
 
 def fit(chapter, recipe):

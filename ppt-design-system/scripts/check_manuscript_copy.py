@@ -18,7 +18,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from compile_story import check_manuscript, compile_story
 from data_layers import chart_html, config, number_text, parse_data
 from design_replay import digest, load, page_layers, require
-from package_design import ZIP_ROOT, check_directory, check_zip
+from package_design import MANIFEST, ZIP_ROOT, check_directory, check_zip
 
 SCRIPT = Path(__file__).with_name("replay_copy.cjs")
 LIMITS = ["Text baked into raster images is not extracted; inspect it visually.",
@@ -195,21 +195,44 @@ def changes(original, mapping, copy, *, has_pack):
     return sorted(result, key=lambda change: (change["address"], change["kind"]))
 
 
-def approval_matches(approval, inputs, difference, entries):
+def approval_fields(record, keys, address):
+    require(isinstance(record, dict), f"Invalid {address}: expected an object")
+    if missing := keys - record.keys():
+        raise ValueError(f"Invalid {address}: missing fields {', '.join(sorted(missing))}")
+    if extra := record.keys() - keys:
+        raise ValueError(f"Invalid {address}: unexpected fields {', '.join(sorted(extra))}")
+
+
+def valid_sha(value):
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)
+
+
+def approval_matches(approval, inputs, difference, entries, *, legacy_edits_sha=None):
     if approval is None:
         return False
-    require(isinstance(approval, dict) and approval.keys() == {
+    approval_fields(approval, {
         "version", "decision", "approved_by", "approved_at", "evidence", "inputs", "diff_sha256", "approved_change_ids",
-    } and approval["version"] == 1 and approval["decision"] == "approved"
-        and all(isinstance(approval[key], str) and approval[key].strip()
-                for key in ("approved_by", "approved_at", "evidence"))
-        and isinstance(approval["approved_change_ids"], list)
-        and all(isinstance(key, str) for key in approval["approved_change_ids"]),
-        "Invalid approval record")
-    require(datetime.fromisoformat(approval["approved_at"]).utcoffset() is not None,
-            "Approval timestamp must include a timezone")
-    return (approval["inputs"] == inputs and approval["diff_sha256"] == difference
-            and sorted(approval["approved_change_ids"]) == sorted(entry["id"] for entry in entries))
+    }, "approval record")
+    require(type(approval["version"]) is int and approval["version"] == 1, "Invalid approval.version: expected 1")
+    require(approval["decision"] == "approved", "Invalid approval.decision: expected approved")
+    for key in ("approved_by", "approved_at", "evidence"):
+        require(isinstance(approval[key], str) and approval[key].strip(), f"Invalid approval.{key}: expected nonempty text")
+    try:
+        timestamp = datetime.fromisoformat(approval["approved_at"])
+    except ValueError:
+        raise ValueError("Invalid approval.approved_at: expected ISO 8601 with a timezone") from None
+    require(timestamp.utcoffset() is not None, "Invalid approval.approved_at: timestamp must include a timezone")
+    approval_fields(approval["inputs"], inputs.keys(), "approval.inputs")
+    for key, value in approval["inputs"].items():
+        require(valid_sha(value) or key == "edits_sha256" and value is None,
+                f"Invalid approval.inputs.{key}: expected a SHA-256 digest" + (" or null" if key == "edits_sha256" else ""))
+    require(valid_sha(approval["diff_sha256"]), "Invalid approval.diff_sha256: expected a SHA-256 digest")
+    ids = approval["approved_change_ids"]
+    require(isinstance(ids, list) and all(map(valid_sha, ids)),
+            "Invalid approval.approved_change_ids: expected a list of SHA-256 IDs")
+    matches = approval["inputs"] == inputs or bool(
+        legacy_edits_sha and approval["inputs"] == {**inputs, "edits_sha256": legacy_edits_sha})
+    return matches and approval["diff_sha256"] == difference and sorted(ids) == sorted(entry["id"] for entry in entries)
 
 
 def paragraph_text(frame):
@@ -225,6 +248,8 @@ def native_rows(file, pages):
 
     def visit(shapes, page, prefix=()):
         for shape in shapes:
+            if shape._element.xpath("./*/p:cNvPr[@hidden='1' or @hidden='true']"):
+                continue
             key = (*prefix, shape.name)
             if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
                 visit(shape.shapes, page, key)
@@ -326,15 +351,27 @@ def compare_output(expected, html, pptx, node):
     return artifacts, sorted(mismatches, key=lambda entry: (entry["file"], entry["address"]))
 
 
-def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None):
+def edit_fingerprint(record):
+    def canonical(value):
+        if isinstance(value, dict):
+            return {key: canonical(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [canonical(item) for item in value]
+        return int(value) if isinstance(value, float) and value.is_integer() else value
+    return json_hash(canonical(record)) if record and record["pages"] else None
+
+
+def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None, effective_edits=None):
     report = {"status": "draft", "scope": "artifacts" if html or pptx else "manuscript",
               "changes": [], "diff_sha256": None, "artifacts": [], "limitations": LIMITS}
     try:
         paths = {name: getattr(args, name, None) for name in INPUTS}
-        report["inputs"] = inputs = {f"{name}_sha256": digest(path) if path else None
-                                    for name, path in paths.items()}
-        if edits is not None and paths["edits"] is None:
-            require(not edits["pages"], "Effective edits need a hash-bound input file")
+        raw_inputs = {f"{name}_sha256": digest(path) if path else None for name, path in paths.items()}
+        edit_hash = edit_fingerprint(effective_edits)
+        require(not paths["edits"] or edits is not None and effective_edits is not None,
+                "Edit file must be validated against the deck before approval")
+        require(not edit_hash or paths["edits"], "Effective edits need a hash-bound input file")
+        report["inputs"] = inputs = {**raw_inputs, "edits_sha256": edit_hash}
         if not paths["original"] or not paths["copy_map"]:
             report["reason"] = "Original user copy and its map are required to advance beyond draft"
             return report
@@ -349,7 +386,8 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None)
         report["diff_sha256"] = difference = json_hash(entries)
         approval = getattr(args, "approval", None)
         report["approval_sha256"] = digest(approval) if approval else None
-        approved = approval_matches(load(approval) if approval else None, inputs, difference, entries)
+        approved = approval_matches(load(approval) if approval else None, inputs, difference, entries,
+                                    legacy_edits_sha=raw_inputs["edits_sha256"])
         report["approval"] = "matched" if approved else ("missing_or_stale" if entries else "not_required")
         if not entries or approved and all(entry["disclosed"] for entry in entries):
             report["status"] = "passed"
@@ -359,7 +397,7 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None)
             report["rendered_changes"] = mismatches
             if mismatches:
                 report["status"] = "rejected"
-        require(all(not path or digest(path) == inputs[f"{name}_sha256"] for name, path in paths.items())
+        require(all(not path or digest(path) == raw_inputs[f"{name}_sha256"] for name, path in paths.items())
                 and (not approval or digest(approval) == report["approval_sha256"]),
                 "Copy inputs changed during verification")
     except (ValueError, TypeError, KeyError, AttributeError, OSError, BadZipFile, subprocess.SubprocessError) as error:
@@ -367,27 +405,33 @@ def report_copy(args, manuscript, *, model=None, html=(), pptx=None, edits=None)
     return report
 
 
-def pack_model(pack, manuscript, edits):
-    from make_deck import apply_edits, editor_model
+def pack_model(pack, manuscript, edits, review_path=None):
+    from check_inherited_layout import effective_fonts, verify_inherited_layout
+    from make_deck import apply_edits, effective_edit_record, production_editor_model
 
-    names = ("design-system.json", "element-catalog.json", "style-grammar.json")
+    names = ("design-system.json", "element-catalog.json", "style-grammar.json", MANIFEST)
     errors = check_directory(pack, None) if pack.is_dir() else check_zip(pack)
     require(not errors, "Design pack rejected: " + " / ".join(errors))
     if pack.is_dir():
-        system, catalog, grammar = [load(pack / name) for name in names]
+        system, catalog, grammar, manifest = [load(pack / name) for name in names]
     else:
         with ZipFile(pack) as archive:
-            system, catalog, grammar = [json.loads(archive.read(ZIP_ROOT + name)) for name in names]
+            system, catalog, grammar, manifest = [json.loads(archive.read(ZIP_ROOT + name)) for name in names]
     plan, trace = compile_story(system, catalog, grammar, manuscript)
     require(plan is not None, "Some chapters need a reviewed extension before artifact comparison")
+    supplied, effect = None, None
+    if review_path:
+        system, _, _ = effective_fonts(system, review_path)
     if edits:
-        model = editor_model(system, plan, grammar, trace, manuscript)
+        model = production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path)
         supplied = load(edits)
-        # The original base fingerprint also includes optional inheritance and stock-photo decisions.
-        # Applying a patch here only computes its copy; production separately verifies that base.
-        model["base"] = supplied["base"]
-        plan, _, _ = apply_edits(plan, model, supplied, set())
-    return system, plan["pages"], grammar, trace
+        if isinstance(supplied, dict) and supplied.get("base") != model["base"]:
+            raise ValueError("Edit base does not match this deck; pass the same --inheritance-review used to make it, if any")
+        plan, boxes, _ = apply_edits(plan, model, supplied, set())
+        if review_path:
+            verify_inherited_layout(review_path, system, plan["pages"], boxes=boxes)
+        effect = effective_edit_record(model, plan, boxes)
+    return (system, plan["pages"], grammar, trace), supplied, effect
 
 
 def main():
@@ -396,6 +440,7 @@ def main():
     add_arguments(parser)
     parser.add_argument("--pack", type=Path)
     parser.add_argument("--edits", type=Path)
+    parser.add_argument("--inheritance-review", type=Path, help="Inheritance review used to create this edit file")
     parser.add_argument("--html", type=Path, action="append", default=[])
     parser.add_argument("--pptx", type=Path)
     parser.add_argument("--node", default="node")
@@ -404,9 +449,12 @@ def main():
     try:
         manuscript = load(args.manuscript)
         check_manuscript(manuscript)
-        require(args.pack or not (args.html or args.pptx or args.edits), "--pack is required for artifacts and edits")
-        model = pack_model(args.pack, manuscript, args.edits) if args.pack else None
-        report = report_copy(args, manuscript, model=model, html=args.html, pptx=args.pptx)
+        require(args.pack or not (args.html or args.pptx or args.edits or args.inheritance_review),
+                "--pack is required for artifacts, edits, or an inheritance review")
+        model, supplied, effect = (pack_model(args.pack, manuscript, args.edits, args.inheritance_review)
+                                   if args.pack else (None, None, None))
+        report = report_copy(args, manuscript, model=model, html=args.html, pptx=args.pptx,
+                             edits=supplied, effective_edits=effect)
         args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (ValueError, TypeError, KeyError, OSError, ValidationError, BadZipFile) as error:
         parser.exit(2, f"Copy check rejected: {error}\n")

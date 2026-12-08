@@ -160,6 +160,14 @@ def page_layers(system, page):
             yield part, (layer["id"], part["id"]), bindings.get(part.get("slot"))
 
 
+def omittable_layer_slots(system, page):
+    """Find top-level layers rendered solely from slots, including motif bindings."""
+    by_layer = {}
+    for _, address, slot in page_layers(system, page):
+        by_layer.setdefault(address[0], []).append(slot)
+    return {layer: slots for layer, slots in by_layer.items() if all(slot is not None for slot in slots)}
+
+
 def check_system(system):
     validate(system, load(SCHEMA))
     family = system["primary_family"]

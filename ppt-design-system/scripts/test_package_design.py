@@ -29,6 +29,7 @@ def test_fixed_pdf_vector_derivative_requires_catalog_source_link(tmp_path, desi
     grammar={'version':1,'source_sha256':source_hash,'elements':{'mark':{'kind':'image','family':'main',
         'status':'inherited','objects':['p1-vectors'],'tokens':['vectors'],'relations':['comparison'],'use':'Identity mark'}},
         'recipes':{'one':{'pattern':'editorial','relation':'comparison','focus':'title',
+            'layout':'Title and identity mark','density':'medium','weight':'medium',
             'fields':{'title':'title'},'items':[],'limits':{'title':50},'use_elements':{'mark':['title','mark']}}}}
     manifest={'version':1,'source_sha256':source_hash,'objects':[],'derivatives':[
         {'file':'mark.png','sha256':fingerprint,'sources':['p1-vectors'],'treatment':'Reviewed path-group render'}]}
@@ -84,6 +85,7 @@ def test_package_keeps_native_tiff_with_png_derivative(tmp_path, design_system):
                    "use": "Place the accent next to the title."}},
         "recipes": {"editorial": {
             "pattern": "editorial", "relation": "comparison", "focus": "title",
+            "layout": "Title and accent", "density": "medium", "weight": "medium",
             "use_elements": {"accent": ["title", "accent"]},
             "fields": {"title": "title"}, "items": [], "limits": {"title": 30},
         }}}

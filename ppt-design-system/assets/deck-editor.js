@@ -11,6 +11,7 @@
   const own = (obj, id) => Object.hasOwn(obj, id);
   const maxImage = 6 * 1024 * 1024;
   const asJson = value => JSON.stringify(value).replaceAll('<', '\\u003c');
+  const serializeEdits = () => JSON.stringify(edits, null, 2);
   const outline = document.createElement('div');
   outline.className = 'edit-outline';
   outline.setAttribute('aria-hidden', 'true');
@@ -172,11 +173,11 @@
     for (const slide of slides) {
       const review = inheritance[slide.dataset.pattern];
       if (!review) continue;
-      const {slots, layers} = model.pages[slide.id];
+      const {slots, omittableLayers} = model.pages[slide.id];
       const patches = edits.pages[slide.id]?.slots || {};
       const images = edits.pages[slide.id]?.images || {};
-      (review.empty_slots ||= {})[slide.id] = layers.filter(entry => !entry.group &&
-        (images[entry.slot] ?? patches[entry.slot] ?? slots[entry.slot]) === '').map(entry => entry.layer);
+      (review.empty_slots ||= {})[slide.id] = Object.entries(omittableLayers).filter(([, bindings]) =>
+        bindings.every(slot => (images[slot] ?? patches[slot] ?? slots[slot]) === '')).map(([layer]) => layer);
     }
     return [...DeckLayoutReview(slides, inheritance), ...DeckLayoutReview.text(slides)];
   }
@@ -206,8 +207,10 @@
     byId('data-editor').hidden = !['chart','table'].includes(entry?.kind);
     if (['chart','table'].includes(entry?.kind)) {
       const value = saved().slots?.[selectedSlot] ?? spec().slots[selectedSlot];
-      if (!value) byId('data-grid').replaceChildren();
-      else DeckData.form(byId('data-grid'), JSON.parse(value), entry.kind, value=>{
+      const count = entry.dataStyle.chartType === 'line' ? 2 : 1;
+      const empty = entry.kind === 'table' ? {headers: ['', ''], rows: [['', '']]} :
+        {unit: '', categories: Array(count).fill(''), series: [{name: '', values: Array(count).fill(null)}]};
+      DeckData.form(byId('data-grid'), value ? JSON.parse(value) : empty, entry.kind, value=>{
         if(!goodData(value,entry,boxOf(entry.layer))) throw new Error('数据无效或超出此版式容量。');
         remember(); (editable().slots ||= {})[selectedSlot]=value;
         showSlide(page()); persist(); warning();
@@ -251,8 +254,8 @@
   function updateBox(box, save = true) {
     if (!selectedLayer || !goodBox(box)) return false;
     const dataEntry=spec().layers.find(entry=>entry.layer===selectedLayer && ['chart','table'].includes(entry.kind));
-    if(dataEntry && !DeckData.fits(JSON.parse(saved().slots?.[dataEntry.slot] ?? spec().slots[dataEntry.slot]),
-        {...dataEntry.dataStyle,width:box[2]*16,height:box[3]*9})) {
+    const value = dataEntry && (saved().slots?.[dataEntry.slot] ?? spec().slots[dataEntry.slot]);
+    if (value && !goodData(value, dataEntry, box)) {
       boxInputs.forEach((input,i)=>{input.value=boxOf(selectedLayer)[i];});
       status('图表区域过小，已保留原位置与字号'); return false;
     }
@@ -260,7 +263,7 @@
     if (save) remember();
     (editable().boxes ||= {})[selectedLayer] = box;
     setBox(findLayer(page(), selectedLayer), box);
-    if (spec().layers.some(entry=>entry.layer===selectedLayer && ['chart','table'].includes(entry.kind))) showSlide(page());
+    if (dataEntry) showSlide(page());
     setBox(outline, box);
     boxInputs.forEach((input, i) => { input.value = box[i]; });
     if (save) { persist(); warning(); }
@@ -290,7 +293,7 @@
       articles.forEach((slide, index) => { slide.hidden = hidden[index]; });
     }
     if (issues.length) { status('请先调整排版：' + issues[0]); return; }
-    const current = JSON.stringify(edits);
+    const current = serializeEdits();
     buttons.forEach(button => { button.disabled = true; });
     byId('export-menu').open = false;
     status('正在生成 ' + format.toUpperCase() + '…');
@@ -306,7 +309,7 @@
       const file = await response.blob();
       download(name ? decodeURIComponent(name) : 'deck.' + format, file.type, file);
       const draft = response.headers.get('X-Deck-Delivery-Status') === 'draft';
-      status(current === JSON.stringify(edits) ? (draft ? '已下载草稿' : '已下载当前稿') : '已下载点击时的版本，后续修改已保留');
+      status(current === serializeEdits() ? (draft ? '已下载草稿' : '已下载当前稿') : '已下载点击时的版本，后续修改已保留');
     } catch (error) {
       const message = error instanceof TypeError ? '请确认本地编辑页仍在运行后重试' : error.message;
       status('导出失败 · ' + message);
@@ -444,7 +447,7 @@
     persist();
     warning();
   };
-  byId('download-edits').onclick = () => download('edits.json', 'application/json', JSON.stringify(edits, null, 2));
+  byId('download-edits').onclick = () => download('edits.json', 'application/json', serializeEdits());
   byId('download-html').onclick = () => {
     const copy = new DOMParser().parseFromString(pristineHtml, 'text/html');
     copy.getElementById('deck-edits').textContent = asJson(edits);

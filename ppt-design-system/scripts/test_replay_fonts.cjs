@@ -134,6 +134,39 @@ test('top/middle/bottom anchors keep their intended ordering at both replay size
   } finally { await browser.close(); }
 });
 
+test('actual CJK glyphs reject silent fallback and preserve explicit and generic roles', async () => {
+  const browser = await chromium.launch({executablePath: process.env.REPLAY_CHROMIUM});
+  try {
+    const page = await browser.newPage({offline: true});
+    const latin = process.env.REPLAY_TEST_FAMILY || (process.platform === 'darwin' ? 'Arial' : 'Liberation Sans');
+    const cjk = process.env.REPLAY_TEST_CJK_FAMILY || (process.platform === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC');
+    const setup = (family, text) => page.setContent(`<html lang="zh-CN"><main><article id="p1">
+      <div class="text" data-layer="title" style='font:24px ${family}'><span>${text}</span></div></article></main></html>`);
+    await setup('DefinitelyMissingFidelityReviewFont, sans-serif', '原始标题');
+    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font DefinitelyMissingFidelityReviewFont/);
+    await setup('sans-serif', '原始标题');
+    assert.deepEqual((await checkRenderedFonts(page)).issues, []);
+    await setup(`"${latin}", "${cjk}", sans-serif`, '原始标题 Q4');
+    const replacement = {page: 'p1', layers: ['title'], from: 'Former CJK', to: cjk, east_asian: cjk};
+    const mixed = await checkRenderedFonts(page, [replacement]);
+    assert.deepEqual(mixed.issues, []);
+    assert.equal(mixed.fonts[0].substitutions[0].status, 'rendered');
+    for (const text of ['2026 年度复盘', '年度复盘', '2026']) {
+      await setup(`"${cjk}", sans-serif`, text);
+      const result = await checkRenderedFonts(page, [{...replacement, from: 'Inter'}]);
+      assert.deepEqual(result.issues, [], text);
+      assert(result.fonts[0].actual.some(font => font.familyName === cjk && font.glyphCount > 0), text);
+      assert.equal(result.fonts[0].substitutions[0].status, 'rendered', text);
+    }
+    await setup(`"${latin}", "${cjk}", sans-serif`, 'FY2026');
+    assert.deepEqual((await checkRenderedFonts(page)).issues, []);
+    await setup('DefinitelyMissingFidelityReviewFont, sans-serif', '2026');
+    assert.match((await checkRenderedFonts(page)).issues.join(), /declared primary font DefinitelyMissingFidelityReviewFont/);
+    await setup(`"${latin}", "Noto Sans CJK Missing Fixture", sans-serif`, '原始标题 Q4');
+    assert.match((await checkRenderedFonts(page)).issues.join(), /declared CJK font Noto Sans CJK Missing Fixture/);
+  } finally { await browser.close(); }
+});
+
 test('PDF export stops on unavailable primary fonts even without an inheritance sidecar', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'deck-font-'));
   const input = join(folder, 'replay.html'), output = join(folder, 'deck.pdf');

@@ -83,7 +83,10 @@ def config(layer, system):
             layer["kind"] == "chart" and layer.get("chart_type") == "bar"),
             "Printed finish supports bar charts only")
     if layer["kind"] == "table":
-        require(all(colors[layer["ink"]].lower() != colors[layer[key]].lower() for key in ("fill", "header_fill")),
+        def rgba(key):
+            return colors[layer[key]].lower().ljust(9, "f")
+
+        require(all(rgba("ink") != rgba(key) for key in ("fill", "header_fill")),
                 "Table text uses the same color as its paper or header; select a readable source palette binding")
     return {"kind": layer["kind"], "chartType": layer.get("chart_type"), "finish": finish,
             "width": layer["box"][2] * 16, "height": layer["box"][3] * 9,

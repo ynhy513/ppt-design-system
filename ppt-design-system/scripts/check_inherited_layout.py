@@ -6,7 +6,7 @@ from math import isfinite
 from pathlib import Path
 import re
 
-from design_replay import TOKEN_GROUPS, load, page_layers, require, used_tokens
+from design_replay import TOKEN_GROUPS, load, omittable_layer_slots, page_layers, require, used_tokens
 from native_format import font_roles
 
 
@@ -289,10 +289,12 @@ def verify_inherited_layout(path, production, pages, *, boxes=None):
         pattern = page["pattern"]
         if pattern in extensions:
             continue
-        empty = [layer["id"] for layer in production["patterns"][pattern]["layers"]
-                 if "slot" in layer and page["slots"].get(layer["slot"]) == ""]
+        empty = {layer: {"reason": "all_slots_explicitly_empty", "slots": slots}
+                 for layer, slots in omittable_layer_slots(production, page).items()
+                 if all(page["slots"].get(slot) == "" for slot in slots)}
         if empty:
-            results[pattern].setdefault("empty_slots", {})[page["id"]] = empty
+            results[pattern].setdefault("empty_slots", {})[page["id"]] = list(empty)
+            results[pattern].setdefault("empty_slot_reasons", {})[page["id"]] = empty
         edited_boxes = (boxes or {}).get(page["id"], {})
         for name, binding in results[pattern].get("layers", {}).items():
             target = binding.get("target", name)

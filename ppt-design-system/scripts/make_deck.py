@@ -22,7 +22,7 @@ from check_inherited_layout import effective_fonts, font_usage, verify_inherited
 from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
-from design_replay import font_styles
+from design_replay import font_styles, omittable_layer_slots
 from native_deck import write_pptx
 from data_layers import parse_data, config
 from check_style_selection import add_selection_arguments, production_preflight
@@ -115,8 +115,27 @@ def editor_model(system, plan, grammar, trace, manuscript):
         label = fields.get("title") or fields.get("headline") or chapter["intent"]
         title_slot = recipes[identifier]["fields"].get("title") or recipes[identifier]["fields"].get("headline")
         result["pages"][identifier] = {"title": label, "intent": chapter["intent"],
-                                       "titleSlot": title_slot, "layers": layers, "boxes": boxes, "slots": page["slots"]}
+                                       "titleSlot": title_slot, "layers": layers, "boxes": boxes, "slots": page["slots"],
+                                       "omittableLayers": omittable_layer_slots(system, page)}
     return result
+
+
+def production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path):
+    model = editor_model(system, plan, grammar, trace, manuscript)
+    stock_photos = {photo["file"]: photo["sha256"] for photo in manifest.get("stock_photos", [])}
+    used_stock = {}
+    for page in model["pages"].values():
+        for layer in page["layers"]:
+            if layer["kind"] == "image" and (value := page["slots"][layer["slot"]]).startswith("pack:"):
+                file = value.removeprefix("pack:")
+                require(file in stock_photos, f"Image is not a registered stock photo: {file}")
+                used_stock[file] = stock_photos[file]
+    if used_stock:
+        model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
+    if review_path:
+        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
+        model["base"] = sha256(snapshot([model["base"], model["inheritance"], load(review_path)]).encode()).hexdigest()
+    return model
 
 
 def empty_edits(model):
@@ -180,6 +199,30 @@ def apply_edits(plan, model, edits, originals):
     return adjusted, boxes, images
 
 
+def effective_edit_record(model, adjusted, boxes):
+    """Bind approval to the validated effect, independent of JSON whitespace and key order."""
+    record = empty_edits(model)
+    for page in adjusted["pages"]:
+        identifier = page["id"]
+        before = model["pages"][identifier]
+        kinds = {layer["slot"]: layer["kind"] for layer in before["layers"]}
+        slots = {}
+        for name, after in page["slots"].items():
+            previous = before["slots"][name]
+            if previous == after:
+                continue
+            kind = kinds.get(name)
+            if kind in {"chart", "table"}:
+                after = parse_data(after, kind) if after else ""
+                previous = parse_data(previous, kind) if previous else ""
+            if after != previous:
+                slots[name] = after
+        moved = {name: box for name, box in boxes.get(identifier, {}).items() if box != before["boxes"][name]}
+        if slots or moved:
+            record["pages"][identifier] = {"slots": slots, "boxes": moved}
+    return record
+
+
 def editable_html(static_html, model, edits, export_token=None):
     def payload(identifier, value):
         data = snapshot(value).replace("<", "\\u003c")
@@ -237,20 +280,7 @@ def make(args, stage, *, export_token=None):
     native_fonts, affected_fonts = {}, {}
     if review_path:
         system, native_fonts, affected_fonts = effective_fonts(system, review_path)
-    stock_photos = {photo["file"]: photo["sha256"] for photo in load(pack / MANIFEST).get("stock_photos", [])}
-    model = editor_model(system, plan, grammar, trace, manuscript)
-    used_stock = {}
-    for page in model["pages"].values():
-        for layer in page["layers"]:
-            if layer["kind"] == "image" and (value := page["slots"][layer["slot"]]).startswith("pack:"):
-                file = value.removeprefix("pack:")
-                require(file in stock_photos, f"Image is not a registered stock photo: {file}")
-                used_stock[file] = stock_photos[file]
-    if used_stock:
-        model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
-    if review_path:
-        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
-        model["base"] = sha256(snapshot([model["base"], model["inheritance"]]).encode()).hexdigest()
+    model = production_editor_model(system, plan, grammar, trace, manuscript, load(pack / MANIFEST), review_path)
     edits = load(args.edits) if args.edits else empty_edits(model)
     originals = set()
     if args.source:
@@ -292,7 +322,8 @@ def make(args, stage, *, export_token=None):
     if pptx:
         write_pptx(system, pages, boxes, asset, pptx, native_fonts=native_fonts)
     copy_report = report_copy(args, manuscript, model=(system, pages, grammar, trace),
-                              html=[stage / "deck.html", stage / "replay.html"], pptx=pptx, edits=edits)
+                              html=[stage / "deck.html", stage / "replay.html"], pptx=pptx, edits=edits,
+                              effective_edits=effective_edit_record(model, adjusted, boxes))
     save_json(stage / "copy-report.json", copy_report)
     types = {token.split(".", 1)[1] for page in pages
              for token in used_tokens(system["patterns"][page["pattern"]]["layers"], system)
@@ -371,12 +402,12 @@ def main():
             Image.DecompressionBombError, ValidationError) as error:
         parser.exit(2, f"Make rejected: {error}\n")
     if not success:
-        make_report = args.out / "make-report.json"
-        if make_report.exists() and load(make_report)["copy_verification"]["status"] == "rejected":
+        report_path = args.out / "make-report.json"
+        report = load(report_path) if report_path.exists() else {}
+        if report.get("copy_verification", {}).get("status") == "rejected":
             parser.exit(2, f"Copy verification failed; diagnostic draft retained at {args.out}. See copy-report.json.\n")
-        if make_report.exists() and any(row["pptx"]["status"] == "mismatch"
-                                       for row in load(make_report).get("font_substitutions", ())):
-            parser.exit(2, f"PPTX font declarations failed; see {make_report}.\n")
+        if any(row["pptx"]["status"] == "mismatch" for row in report.get("font_substitutions", ())):
+            parser.exit(2, f"PPTX font declarations failed; see {report_path}.\n")
         if (args.out / "replay-audit.json").exists():
             parser.exit(2, f"HTML layout verification failed; diagnostic draft retained at {args.out}. See replay-audit.json.\n")
         parser.exit(2, f"Review the unmatched chapters in {args.out / 'compile-report.json'}\n")
