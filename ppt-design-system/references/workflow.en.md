@@ -96,7 +96,7 @@ Common validation errors name the exact object/layer ID, field path, current val
 - **Recipe relation mismatch:** `Incompatible element` names the recipe, pattern, layer, `elements/<id>/relations`, actual relation, and `recipes/<id>/relation`.
 - **Extended element explanation:** `Explain the extension on element` names `elements/<id>/change` and bound layers when `change` is missing or blank.
 - **Native data stroke:** `Unknown stroke token` locates the chart/table layer and `patterns/<id>/layers/<index>/stroke` (select a `tokens/colors` ID; bind line width via `weight`).
-- **Required image fields:** `Invalid fields` locates the image layer and missing/invalid `position: [x, y]` (`0–100`%) or `fit: "cover" | "contain"`.
+- **Required image fields:** `Invalid fields` locates the image layer and missing/invalid `position: [x, y]` (`0–100`%) or `fit: "cover" | "contain" | "fill"`.
 
 ## Copy fidelity check
 
