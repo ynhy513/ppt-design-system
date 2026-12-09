@@ -110,15 +110,24 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
 
 向 `check_manuscript_copy.py` 传入 `--html` 时也会调用 Node 与 Playwright/Chromium（同样读取 `--node`、`REPLAY_PLAYWRIGHT_PACKAGE` 与 `REPLAY_CHROMIUM`）。
 
-- `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 `fragments`，必须覆盖原文中的每个非空白 Unicode 字符（允许开头、片段之间和末尾存在仅含空白的间隙，禁止重叠及遗漏非空白字符），并映射所有实际可见文案目标——以 RFC 6901 JSON Pointer `path` 定位文稿可见文案，或以 `page` 与 `layers` 定位固定模板文字——标明 `"origin": "source"` 或 `"added"`（空槽 `""`、图片路径及仅控制装饰下划线的值不必映射）。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费的非空白字符会触发片段校验失败或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
+- `copy-map.json`（`version: 1`）将 `original.txt` 拆为互不重叠的 `fragments`，必须覆盖原文中的每个非空白 Unicode 字符（允许开头、片段之间和末尾存在仅含空白的间隙，禁止重叠及遗漏非空白字符），并映射所有实际可见文案目标——以 RFC 6901 JSON Pointer `path` 定位文稿可见文案，或以 `page` 与 `layers` 定位固定模板文字——标明 `"origin": "source"` 或 `"added"`（空槽 `""`、图片路径及仅控制装饰下划线的值不必映射）。对于原生图表（`chart`）和原生表格（`table`）的非空槽位，**不能**把整个字段 `path` 直接当单段字符串映射，而必须用 `path` 加 `data_path` 逐项定位解码后的 JSON 叶子字段（例如 `/categories/0`、`/series/0/name`、`/series/0/values/0`、`/unit`、`/headers/0`、`/rows/0/0`）。若 `original.txt` 中混入说明文字、角色标注或排版提示，未消费的非空白字符会触发片段校验失败或被列为 `omitted` 等待批准（想零差异免审批，`original.txt` 请只放实际入页正文）：
   ```json
   {
     "version": 1,
     "original_sha256": "<64位 sha256>",
-    "fragments": [{"id": "title-1", "start": 0, "end": 2}],
+    "fragments": [
+      {"id": "title-1", "start": 0, "end": 2},
+      {"id": "cat-1", "start": 3, "end": 8}
+    ],
     "targets": [
       {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["title-1"]},
       {"path": "/chapters/0/fields/kicker", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/categories/0", "origin": "source", "fragments": ["cat-1"]},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/name", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/values/0", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/unit", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/headers/0", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/rows/0/0", "origin": "added"},
       {"page": "p01", "layers": ["brand", "footer"], "origin": "added"}
     ]
   }

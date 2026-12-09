@@ -110,15 +110,24 @@ For legacy-format `edits.json` patches created with `--inheritance-review` only 
 
 Passing `--html` to `check_manuscript_copy.py` also invokes Node + Playwright/Chromium (using `--node`, `REPLAY_PLAYWRIGHT_PACKAGE`, and `REPLAY_CHROMIUM` as above).
 
-- `copy-map.json` (`version: 1`) splits `original.txt` into non-overlapping `fragments` covering every non-whitespace Unicode character (whitespace-only gaps before, between, or after fragments are allowed; overlaps and uncovered non-whitespace characters are rejected), and maps all visible copy targets—manuscript slots (`path` via RFC 6901 JSON Pointer) or fixed template layers (`page` + `layers`)—with `"origin": "source"` or `"added"` (empty slots `""`, image paths, and values that only control decorative underlines do not need mapping). If `original.txt` contains notes, role labels, or layout instructions, unused non-whitespace text will fail fragment coverage or appear as `omitted` diffs awaiting approval—put only on-slide source copy in `original.txt` for zero-diff runs:
+- `copy-map.json` (`version: 1`) splits `original.txt` into non-overlapping `fragments` covering every non-whitespace Unicode character (whitespace-only gaps before, between, or after fragments are allowed; overlaps and uncovered non-whitespace characters are rejected), and maps all visible copy targets—manuscript slots (`path` via RFC 6901 JSON Pointer) or fixed template layers (`page` + `layers`)—with `"origin": "source"` or `"added"` (empty slots `""`, image paths, and values that only control decorative underlines do not need mapping). For native `chart` and `table` slots (when non-empty), do **not** map the whole slot `path` as a single string target: decoded JSON leaves must be targeted individually using `path` + `data_path` (such as `/categories/0`, `/series/0/name`, `/series/0/values/0`, `/unit`, `/headers/0`, `/rows/0/0`). If `original.txt` contains notes, role labels, or layout instructions, unused non-whitespace text will fail fragment coverage or appear as `omitted` diffs awaiting approval—put only on-slide source copy in `original.txt` for zero-diff runs:
   ```json
   {
     "version": 1,
     "original_sha256": "<64-char sha256>",
-    "fragments": [{"id": "title-1", "start": 0, "end": 2}],
+    "fragments": [
+      {"id": "title-1", "start": 0, "end": 2},
+      {"id": "cat-1", "start": 3, "end": 8}
+    ],
     "targets": [
       {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["title-1"]},
       {"path": "/chapters/0/fields/kicker", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/categories/0", "origin": "source", "fragments": ["cat-1"]},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/name", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/values/0", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/unit", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/headers/0", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/rows/0/0", "origin": "added"},
       {"page": "p01", "layers": ["brand", "footer"], "origin": "added"}
     ]
   }
