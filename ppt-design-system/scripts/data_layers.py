@@ -281,10 +281,11 @@ def write_native(shapes, layer, system, value, bounds, slide_width, *, fonts=Non
     chart.font.bold = c["weight"] >= 600; chart.font.italic = c["italic"]
     set_east_asian(chart.font, east_asian)
     chart.has_title = bool(data["unit"]); chart.has_legend = True
-    if chart.has_legend: chart.legend.position = XL_LEGEND_POSITION.TOP
+    chart.legend.position = XL_LEGEND_POSITION.TOP
+    chart.legend.include_in_layout = False
     chart.value_axis.minimum_scale = 0; chart.value_axis.maximum_scale = axis_max(data)
     chart.value_axis.major_unit = axis_max(data) / 4
-    chart.value_axis.tick_labels.number_format = '0.##'
+    chart.value_axis.tick_labels.number_format = 'General'
     # The native client's automatic interval can silently hide categories in small frames.
     for tag in ("tickLblSkip", "tickMarkSkip"):
         interval = OxmlElement("c:" + tag); interval.set("val", "1")
@@ -292,6 +293,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width, *, fonts=Non
         chart.category_axis._element.insert_element_before(interval, *successors)
     chart.category_axis._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}auto").set("val", "0")
     if chart.has_title:
+        # The native non-overlay title reserves space above the plot within the chart frame.
         title = chart.chart_title
         title.text_frame.text = data["unit"]
         for p in title.text_frame.paragraphs:
@@ -300,13 +302,6 @@ def write_native(shapes, layer, system, value, bounds, slide_width, *, fonts=Non
             p.font.bold = c["weight"] >= 600; p.font.italic = c["italic"]
             p.font.color.rgb = rgb(c["ink"])
             set_east_asian(p.font, east_asian)
-        # One editable unit heading, never appended to each tick and point label.
-        layout = title._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}layout")
-        manual = OxmlElement("c:manualLayout")
-        for tag, value in [("xMode", "edge"), ("yMode", "edge"), ("x", ".02"), ("y", ".075"), ("w", ".95"), ("h", ".10")]:
-            element = OxmlElement("c:" + tag); element.set("val", value); manual.append(element)
-        layout.append(manual)
-        title._element.find("{http://schemas.openxmlformats.org/drawingml/2006/chart}overlay").set("val", "1")
     if bar:
         chart.category_axis.reverse_order = True
         chart.value_axis.crosses = XL_AXIS_CROSSES.MINIMUM
@@ -323,6 +318,7 @@ def write_native(shapes, layer, system, value, bounds, slide_width, *, fonts=Non
     set_color(chart.value_axis.major_gridlines.format.line.color, c["edge"])
     plot = chart.plots[0]; plot.has_data_labels = True
     if bar:
+        plot.vary_by_categories = False
         plot.overlap = -50
         plot.gap_width = 100  # Leave visible separation between adjacent series and their outside labels.
     plot.data_labels.number_format = chart.value_axis.tick_labels.number_format

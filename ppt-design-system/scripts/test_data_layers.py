@@ -96,6 +96,9 @@ def test_data_html_and_native_workbook_keep_missing_and_literal_text(data_pack, 
     deck = Presentation(file); chart = deck.slides[0].shapes[1].chart
     assert list(chart.series[0].values) == [20, None, 65]
     assert chart.value_axis.minimum_scale == 0 and chart.value_axis.maximum_scale == 100
+    assert chart._chartSpace.xpath('.//c:barChart/c:varyColors/@val') == ['0']
+    assert chart.has_legend and [series.name for series in chart.series] == ['Adoption']
+    assert [category.label for category in chart.plots[0].categories] == CHART['categories']
     assert chart._chartSpace.xpath('.//c:catAx/c:tickLblSkip')[0].get('val') == '1'
     assert chart._chartSpace.xpath('.//c:catAx/c:tickMarkSkip')[0].get('val') == '1'
     with ZipFile(BytesIO(chart.part.chart_workbook.xlsx_part.blob)) as workbook:
@@ -196,7 +199,7 @@ def test_offline_editor_and_python_share_data_validation():
     assert json.loads(result.stdout)==expected
 
 
-def test_chart_header_ticks_and_crossing_are_explicit(data_pack, tmp_path):
+def test_grouped_bar_ticks_and_crossing_are_explicit(data_pack, tmp_path):
     from data_layers import chart_html, config
     s, manuscript, _, _ = data_pack
     plot = s['patterns']['editorial']['layers'][-2]
@@ -209,15 +212,53 @@ def test_chart_header_ticks_and_crossing_are_explicit(data_pack, tmp_path):
     write_pptx(s, [page], {}, None, path)
     chart = next(x.chart for x in Presentation(path).slides[0].shapes if x.has_chart)
     assert chart.chart_title.text_frame.text == 'requests'
-    assert chart.value_axis.tick_labels.number_format == '0.##'
-    assert chart.plots[0].data_labels.number_format == '0.##'
     assert chart.value_axis.major_unit == 22.5
     assert chart.value_axis._element.xpath('./c:crosses')[0].get('val') == 'max'
     assert [x.name for x in chart.series] == ['Requests', 'Bookings']
+    assert chart.has_legend and not chart.plots[0].vary_by_categories
     html = chart_html(data, config(plot, s))
     # Horizontal native legends display series in reverse order; both HTML paths match that order and color.
     assert html.index('>Bookings</text>') < html.index('>Requests</text>')
     assert html.count('>requests</text>') == 1
+
+
+@pytest.fixture(params=['bar', 'line'])
+def native_chart(request, data_pack, tmp_path):
+    system, manuscript, _, _ = data_pack
+    layer = system['patterns']['editorial']['layers'][-2]
+    layer['chart_type'] = request.param
+    data = {**CHART, 'series': [{'name': 'Adoption', 'values': [78, None, 88.125]}], 'unit': 'requests'}
+    page = {'id': 'results', 'pattern': 'editorial', 'slots': {
+        **manuscript['chapters'][0]['fields'], 'chart': json.dumps(data)}}
+    path = tmp_path / 'chart.pptx'
+    write_pptx(system, [page], {}, None, path)
+    deck = Presentation(path)
+    shape = next(shape for shape in deck.slides[0].shapes if shape.has_chart)
+    return shape, [round(dimension * percentage / 100) for dimension, percentage in
+                   zip((deck.slide_width, deck.slide_height) * 2, layer['box'])]
+
+
+def test_native_chart_formats_integers_and_fractions(native_chart):
+    shape, _ = native_chart
+    chart = shape.chart
+    formats = chart._chartSpace.xpath('.//c:valAx/c:numFmt | .//c:dLbls/c:numFmt')
+    assert [dict(element.attrib) for element in formats] == [
+        {'formatCode': 'General', 'sourceLinked': '0'},
+        {'formatCode': 'General', 'sourceLinked': '0'},
+    ]
+    assert list(chart.series[0].values) == [78, None, 88.125]
+    assert chart.value_axis.major_unit == 22.5
+
+
+def test_native_chart_unit_reserves_space_within_layer(native_chart):
+    shape, bounds = native_chart
+    chart = shape.chart
+    assert [shape.left, shape.top, shape.width, shape.height] == bounds
+    assert chart.chart_title.text_frame.text == 'requests'
+    title = chart.chart_title._element
+    assert not title.xpath('./c:layout/c:manualLayout')
+    assert title.xpath('./c:overlay')[0].get('val') == '0'
+    assert chart._chartSpace.xpath('.//c:legend/c:overlay')[0].get('val') == '0'
 
 
 def test_printed_surface_preserves_quantitative_geometry_and_reports_native_gap(data_pack, tmp_path):

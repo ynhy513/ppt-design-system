@@ -69,12 +69,24 @@ def test_copy_diff_and_limited_normalization(tmp_path):
     assert all(row["disclosed"] for row in result["changes"])
 
 
-def test_copy_gate_reads_chart_labels_values_and_table_cells(data_pack, tmp_path, browser):
-    _, manuscript, _, input_args = data_pack
+@pytest.mark.parametrize(('chart_type', 'unit'), [
+    pytest.param('bar', '%', id='bar-percent'),
+    pytest.param('line', '', id='line-empty'),
+    pytest.param('line', ' ', id='line-space'),
+    pytest.param('line', '\u00a0', id='line-nbsp'),
+    pytest.param('line', '\u3000', id='line-ideographic-space'),
+    pytest.param('line', '\u2003', id='line-em-space'),
+    pytest.param('line', '%', id='line-percent'),
+])
+def test_copy_gate_reads_chart_labels_values_and_table_cells(data_pack, tmp_path, browser, chart_type, unit):
+    system, manuscript, _, input_args = data_pack
+    system['patterns']['editorial']['layers'][-2]['chart_type'] = chart_type
+    save_json(input_args.pack / 'design-system.json', system)
     chapter = manuscript["chapters"][0]
     chapter["variant"] = "wide"
     data = json.loads(chapter["fields"]["chart"])
     data["series"][0]["values"][0] = 20.1234567
+    data['unit'] = unit
     chapter["fields"]["chart"] = json.dumps(data)
     save_json(input_args.manuscript, manuscript)
     mapping = {"version": 1, "fragments": [], "targets": []}
@@ -83,6 +95,8 @@ def test_copy_gate_reads_chart_labels_values_and_table_cells(data_pack, tmp_path
     for field, value in chapter["fields"].items():
         leaves = list(data_items(json.loads(value))) if field in {"chart", "table"} else [(None, value)]
         for path, leaf in leaves:
+            if not leaf.strip():
+                continue
             identifier = str(len(lines))
             mapping["fragments"].append({"id": identifier, "start": offset, "end": offset + len(leaf)})
             target = {"path": "/chapters/0/fields/" + field, "origin": "source", "fragments": [identifier]}

@@ -124,10 +124,14 @@ class Labels(HTMLParser):
             self.labels[-1] += data
 
 
+def visible_chart_labels(labels):
+    return [label for label in labels if normalize(label)]
+
+
 def chart_labels(data, layer, system):
     parser = Labels()
     parser.feed(chart_html(data, config(layer, system)).split("</svg>", 1)[0])
-    return parser.labels
+    return visible_chart_labels(parser.labels)
 
 
 def address(target):
@@ -331,9 +335,15 @@ def compare_output(expected, html, pptx, node):
         for file, pages in zip(html, outputs):
             rows = {}
             for page in pages:
-                require(page["page"] not in rows, "Duplicate HTML slide ID")
-                rows[page["page"]] = {tuple(row["layers"]): (row["text"], row["labels"]) for row in page["rows"]
-                                       if normalize(row["text"]) or any(map(normalize, row["labels"]))}
+                page_id = page["page"]
+                require(page_id not in rows, "Duplicate HTML slide ID")
+                page_rows = {tuple(row["layers"]): (row["text"], row["labels"]) for row in page["rows"]
+                             if normalize(row["text"]) or any(map(normalize, row["labels"]))}
+                for layer, (kind, _, _) in expected.get(page_id, {}).items():
+                    if kind == "chart" and layer in page_rows:
+                        text, labels = page_rows[layer]
+                        page_rows[layer] = (text, visible_chart_labels(labels))
+                rows[page_id] = page_rows
             wanted = {page: {layer: (value if kind == "text" else "", labels)
                              for layer, (kind, value, labels) in content.items()}
                       for page, content in expected.items()}
