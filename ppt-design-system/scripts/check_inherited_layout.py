@@ -192,6 +192,13 @@ def check_inherited_layout(source, production, review):
                     or before.get("paint", {}) != after.get("paint", {})):
                 errors.append(f"{identifier} → {target}: motif layers or color mapping changed")
             else:
+                for part in source["motifs"][before["motif"]]:
+                    if part["kind"] == "image" and "asset" in part:
+                        asset = part["asset"]
+                        old_asset = source.get("fixed_assets", {}).get(asset, {})
+                        new_asset = production.get("fixed_assets", {}).get(asset, {})
+                        if old_asset.get("sha256") != new_asset.get("sha256"):
+                            errors.append(f"{identifier}/{part['id']} → {target}/{part['id']}: fixed artwork changed")
                 for token in sorted(set(used_tokens([before], source))):
                     group, name = token.split(".", 1)
                     original_value = source["tokens"][group][name]

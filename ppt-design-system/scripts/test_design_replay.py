@@ -541,3 +541,17 @@ def test_review_records_source_regions_and_rendered_capacity(design_system, tmp_
     record['reviews'][pattern]['protected_regions'] = []
     record['reviews'][pattern]['text_capacity'][title] = True
     with pytest.raises(ValueError, match='text_capacity needs known text layers'): verify()
+
+
+def test_inherited_motif_guards_the_fixed_image_hash(design_system):
+    design_system["patterns"]["editorial"]["layers"].append(
+        {"kind": "motif", "id": "badge", "motif": "artwork", "box": [70, 65, 20, 20]})
+    design_system["motifs"]["artwork"] = [{"kind": "image", "id": "mark", "asset": "brand",
+                                           "box": [0, 0, 100, 100], "fit": "contain", "position": [50, 50]}]
+    design_system["fixed_assets"] = {"brand": {"file": "mark.png", "sha256": "a" * 64, "evidence": "main-page"}}
+    review = {"source_pattern": "editorial", "production_pattern": "editorial", "layers": {"badge": {}}}
+    production = deepcopy(design_system)
+    assert not check_inherited_layout(design_system, production, review)
+    production["fixed_assets"]["brand"]["sha256"] = "b" * 64
+    assert any("badge/mark" in issue and "fixed artwork changed" in issue
+               for issue in check_inherited_layout(design_system, production, review))

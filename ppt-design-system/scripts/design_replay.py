@@ -116,8 +116,8 @@ def check_layers(layers, system, motif_slots=None, *, path="layers"):
         if kind == "text":
             require(("slot" in layer) != ("value" in layer), f"Supply text or a slot on {identifier}")
         if kind == "image":
-            require(not inside_motif, f"Image in motif: {identifier}")
             require(("slot" in layer) != ("asset" in layer), f"Supply a fixed asset or image slot on {identifier}")
+            require(not inside_motif or "asset" in layer, f"Fixed asset required for image in motif: {identifier}")
             if "asset" in layer:
                 require(layer["asset"] in system.get("fixed_assets", {}), f"Unknown fixed image on {identifier}")
         if kind in {"chart", "table"}:
@@ -225,14 +225,14 @@ def check_system(system):
     for key, rule in rules.items():
         require(all(ref in evidence for ref in rule["evidence"]), f"Missing evidence for rule {key}")
     fixed_assets = system.get("fixed_assets", {})
-    require(not fixed_assets or system["source"]["kind"] in {"pptx", "pdf"}, "Fixed images require PPTX originals or reviewed PDF derivatives")
+    require(not fixed_assets or system["source"]["kind"] in {"pptx", "pdf"}, "Fixed images require a PPTX or PDF source")
     for key, asset in fixed_assets.items():
         ref = evidence.get(asset["evidence"])
         if system["source"]["kind"] == "pptx":
             require(ref and len(ref.get("objects", [])) == 1, f"Fixed image requires one source object: {key}")
         else:
             require(ref and ref.get("catalog_refs") and "source_sha256" not in asset,
-                    f"Fixed PDF image requires catalog evidence and a reviewed derivative, not a native-media hash: {key}")
+                    f"Fixed PDF image requires catalog evidence: {key}")
     token_keys = {f"{group}.{name}" for group, items in system["tokens"].items() for name in items}
     require(system["token_rules"].keys() == token_keys, "Every token needs exactly one provenance rule")
     for name, rule in system["token_rules"].items():
@@ -262,10 +262,11 @@ def check_system(system):
         pages = {evidence[ev]["page"] for ref in rule_ids for ev in rules[ref]["evidence"]}
         require(pages.intersection(families[name]["pages"]), f"No same-family evidence on {key}")
         require(pages <= allowed, f"Excluded source evidence used on {key}")
-        for layer in pattern["layers"]:
+        for layer, address, _ in page_layers(system, {"pattern": key}):
             if layer["kind"] == "image" and "asset" in layer:
                 ref = evidence[fixed_assets[layer["asset"]]["evidence"]]
-                require(ref["page"] in families[name]["pages"], f"Fixed image uses a different source family: {layer['id']}")
+                require(ref["page"] in families[name]["pages"],
+                        f"Fixed image uses a different source family: {'/'.join(address)}")
     for name, steps in system.get("sequences", {}).items():
         for step in steps:
             require(all(pattern in contracts and step["focus"] in contracts[pattern][0]

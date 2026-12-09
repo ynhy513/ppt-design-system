@@ -13,6 +13,7 @@
         "pages": {"type": "integer", "minimum": 1}
       }
     },
+    "source_asset_waiver": {"$ref": "#/$defs/note"},
     "primary_family": {"$ref": "#/$defs/id"},
     "families": {
       "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
