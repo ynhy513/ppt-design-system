@@ -24,13 +24,14 @@ PDF 页有矢量绘制对象时，即使未导出图片流，逐页判断也会�
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
 python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
+python ppt-design-system/scripts/extract_review.py scaffold DESIGN.md --out /tmp/design-draft
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
 
-`scaffold` 从既有扫描目录读取 `element-catalog.json` 与 `assets/assets-manifest.json`，核对来源 SHA 后输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json`，并列出待补项（`family`、`evidence`、`tokens`、`patterns`、`elements`、`recipes`）。该命令只复用扫描已知事实，不自动推断版式或配方；扫描缺失、来源不一致或输出目录已存在时退出码为 `2`。
+`scaffold` 既可读取既有扫描目录（`element-catalog.json` 与 `assets/assets-manifest.json`），也可直接接收 UTF-8 的 `.md`／`.markdown` 规范文件（`DESIGN.md`），输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json` 并填入真实 SHA-256 及待补项（对 Markdown 会抽取 hex/CSS/frontmatter 色值、字体清单与从 1 起计的行号证据；字号、字重、行距与交付结构仍须人工补齐——草案不能直接交付，见[Markdown 设计规范](markdown-design.md)）。该命令不自动推断版式或配方；输入缺失、来源不一致或输出目录已存在时退出码为 `2`。
 
 两步都输出 `asset-inventory.md`、`component-coverage.md` 和 `component-coverage.json`。用新的输出目录保留每轮结果。扫描阶段同时生成 `element-catalog.json` 和 `assets/assets-manifest.json`，供挑选入包的原件和区域。PPTX 扫描可见幻灯片对象树中的内嵌图，保留对象实例、包内地址和裁切。PDF 按绘制实例导出图流，原件按指纹去重，另记区域、滤镜和解码或掩码依赖。截图只登记整张图的像素证据，后续可登记裁切及重建件。母版独有的对象、链接资源、PDF 矢量绘图和截图内分层需要结合原稿另行审阅。
 
@@ -77,11 +78,15 @@ python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-c
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 python ppt-design-system/scripts/package_design.py examples/minimal-pack
+python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+  --source examples/minimal-data-source.md --original examples/minimal-data-original.txt \
+  --copy-map examples/minimal-data-copy-map.json --verify-html --out /tmp/minimal-data
 ```
 
-结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。可参考最小可运行样例 `examples/minimal-pack/`（及外侧 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）。
+结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。单页最小样例位于 `examples/minimal-pack/`（配合 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）；三页原生数据层样例位于 `examples/minimal-data-pack/`（配合外侧 `examples/minimal-data-manuscript.json`、`examples/minimal-data-original.txt`、`examples/minimal-data-copy-map.json` 与 `examples/minimal-data-source.md`，三页依次为 `bar` 柱状图 `BAR_CLUSTERED`、`line` 折线图 `LINE` 与 `table` 表格，用 `path` + `data_path` 映射原文）。**有比较或趋势数据时须优先使用原生 `kind: "chart"`，不得用多个 `box` 矩形拼假柱图。**
 
-命令检查目录、语法、素材指纹及登记的来源链接。`--out` 遇到已存在的 `.zip` 会拒绝覆盖（退出码 `2`，需先删除旧包或换新路径）。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
+命令检查目录、语法、素材指纹及登记的来源链接。明确传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时还会核对源色板与无衬线／衬线体系一致性（前缀 `markdown-color` / `markdown-font`，退出码 `2`，除非逐 token 绑定 `extended` 及源行号证据；不传 `--source` 保持旧调用兼容）。`--out` 遇到已存在的 `.zip` 会拒绝覆盖（退出码 `2`，需先删除旧包或换新路径）。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
 
 ## 原文与可见文案对照
 
@@ -177,6 +182,23 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 - 修改可存于当前浏览器。另存 HTML 会携带修改并继续可编辑。导出修改会得到 `edits.json`，可导入同一份演示，或用上面的命令重新生成 PPTX 和静态预览。重建应使用原设计包与 `manuscript.json`（连同 `original.txt`、`copy-map.json` 及当前有效的 `copy-approval.json`）；源设计包和原始输入作为编辑基线。
 - `storyboard.md` 供审阅页序、任务和布局，`replay.html` 用于静态排版复核。HTML 的溢出提示检查文字槽，成稿还需看遮挡、焦点和阅读顺序。
 - PPTX 支持原生文字、形状、直线箭头、单段三次 Bézier 自由曲线、图片及组件分组。自由曲线可在 PowerPoint 中调整形状尺寸与描边，移动单个节点时线条留在原位。本分支试验支持[小型原生表格及带数据的条形图、折线图](composition-fit.md#原生数据图层)，现有行列的数据编辑与导出沿用同一命令。保真度和字体在目标 Office 验收，打开文件、局部编辑、保存并重开是单独的检查。
+
+### HTML 视觉护栏
+
+`audit_replay.cjs`（以及 `make_deck.py --verify-html` 与 `serve_deck.py` 导出 PPTX/PDF）以前缀 `accent-area` 或 `text-contrast` 报告视觉护栏问题（失败退出 `2`），写明页、层、token、实测比例与阈值；不可判定与已豁免条目登记在 `checks[].visualSkips`：
+
+- **强调色面积（`accent-area`）**：按页累计 `alpha >= 0.5` 的 `box` 填充与 `table` 表头填充，纳入条件为颜色 token 名含独立 `accent`/`focus` 段、`color_roles.<token>` 为 `accent`/`focus`，或色值 HSL 满足 `S >= 0.40` 且 `0.20 <= L <= 0.85`（单个物理层计一次，重叠面分别计入，裁到画布范围，椭圆按 `π/4 × 宽 × 高`，不计图表数据编码）。普通页上限 `15%`，`cover`、`divider`、`section`（模式 ID 或 `role`）上限 `35%`，等于上限通过。
+- **文字对比度（`text-contrast`）**：取可见文字中心点结合绘制顺序向下合成纯色画布底与 `box` 填充。大字按设计 token（`>= 1.85 cqw`，或 `weight >= 600` 且 `>= 1.46 cqw`）阈值 `3.0:1`，小于 `1 cqw` 的单行 `folio`/`footer`/`caption`（按图层 ID 或 `slot` 独立名称段识别，最多 80 字符）阈值 `3.0:1`，其余阈值 `4.5:1`。遇到图片或非纯色背景阻挡时登记为无法判定——跳过**不等于**视觉通过。
+- **模板豁免（`visual_exemptions`）**：仅在 `make_deck.py`／`serve_deck.py` 传入 `--inheritance-review inherited-layout.json` 时启用（独立跑 `audit_replay.cjs` 可用 `--verified-inheritance` 读取其生成的同目录报告；编辑文件不提供豁免入口）。须在继承审阅文件顶层提供 `source_system_sha256` 与 `visual_exemptions` 数组（`page`、`check` 为 `"accent-area"` 或 `"text-contrast"`、`reason` 与可选顶层 `layer`），且仅当源/产出版式绑定、画布、图层与样式保持继承未扩展时生效（无理由、重复、无效页/层、扩展模式或过期哈希会被 `visual-exemption` 拒绝）。护栏覆盖可解释的版面问题，不宣称全面 WCAG 合规或整体视觉质量保证：
+  ```json
+  {
+    "source_system_sha256": "<64 hex>",
+    "visual_exemptions": [
+      {"page": "p01", "layer": "brand-panel", "check": "accent-area", "reason": "保留经审阅的源模板品牌色块。"},
+      {"page": "p02", "check": "text-contrast", "reason": "完整复用经过审阅的源模板构图。"}
+    ]
+  }
+  ```
 
 ### 在编辑页直接导出
 

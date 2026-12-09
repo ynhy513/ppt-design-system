@@ -22,13 +22,14 @@ For references defined by flat-color fields, run `python ppt-design-system/scrip
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
 python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
+python ppt-design-system/scripts/extract_review.py scaffold DESIGN.md --out /tmp/design-draft
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
 
-`scaffold` reads `element-catalog.json` and `assets/assets-manifest.json` from an existing scan directory, verifies source SHA, and emits `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` listing unresolved fields (`family`, `evidence`, `tokens`, `patterns`, `elements`, `recipes`). It reuses only scan facts without inferring layouts or recipes, and exits with code `2` if the scan is missing, mismatched, or the output directory already exists.
+`scaffold` accepts either an existing scan directory (`element-catalog.json` + `assets/assets-manifest.json`) or a UTF-8 `.md`/`.markdown` specification (`DESIGN.md`), emitting `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` with real SHA-256 and unresolved fields (for Markdown specs, it extracts hex/CSS/frontmatter colors, font inventory, and 1-based line evidence, leaving sizes/weights/leading/structure to be completed—drafts cannot be delivered directly; see [Markdown input guidance](markdown-design.en.md)). It never infers layouts or recipes, and exits with code `2` if the input is missing, mismatched, or the output directory already exists.
 
 Both stages write `asset-inventory.md`, `component-coverage.md` and `component-coverage.json`. Use a new output directory for each run. Scanning also writes `element-catalog.json` and `assets/assets-manifest.json` for selecting original assets and regions. PPTX scanning retains embedded pictures in the visible slide object tree, occurrences, package addresses and crops. PDF extraction follows drawing occurrences, deduplicates originals by fingerprint and records regions, filters, decoding and mask dependencies. A screenshot initially supplies whole-image pixel evidence; crops and reconstructions can be recorded later. Master-only objects, linked resources, PDF vector drawings and layers within screenshots need separate source review.
 
@@ -77,11 +78,15 @@ The source pack contains `STYLE.md`, `design-system.json`, `element-catalog.json
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 python ppt-design-system/scripts/package_design.py examples/minimal-pack
+python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+  --source examples/minimal-data-source.md --original examples/minimal-data-original.txt \
+  --copy-map examples/minimal-data-copy-map.json --verify-html --out /tmp/minimal-data
 ```
 
-Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a minimal valid pack and runnable example.
+Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a single-slide pack, and `examples/minimal-data-pack/` (with `examples/minimal-data-manuscript.json`, `examples/minimal-data-original.txt`, `examples/minimal-data-copy-map.json`, and `examples/minimal-data-source.md`) for a 3-page native `bar` (`BAR_CLUSTERED`), `line` (`LINE`), and `table` pack mapped via `path` + `data_path`. When slides present comparisons or trends, use native `kind: "chart"` rather than faking bar/line charts with multiple `box` rectangles.
 
-The command checks structure, syntax, asset fingerprints and declared source links. `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+The command checks structure, syntax, asset fingerprints and declared source links. When `--source DESIGN.md` is supplied and `source.kind == "markdown"`, it also enforces source palette and sans-serif/serif alignment (`markdown-color` / `markdown-font`, exit `2` unless bound per token via `extended` + source-line evidence; legacy calls without `--source` remain compatible). `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
 
 ## Copy fidelity check
 
@@ -177,6 +182,23 @@ For reference-based reuse, pass `--inheritance-review inherited-layout.json` to 
 - Edits can remain in the current browser. Save HTML includes them in an editable copy. Export edits produces `edits.json`, which can be reimported into the same deck or used by the command above to rebuild PPTX/static replay. Rebuild from the original pack and `manuscript.json` (with `original.txt`, `copy-map.json`, and any current `copy-approval.json`); these remain the editing baseline.
 - `storyboard.md` supports sequence/task/layout review; `replay.html` supports static layout checks. HTML overflow warnings check text slots; inspect occlusion, focus and reading order separately.
 - PPTX supports native text, shapes, straight arrows, single-segment cubic Bézier freeforms, pictures and groups. Curves allow size/stroke adjustment in PowerPoint; moving one node leaves the line in place. This branch experimentally supports [small native tables and data-linked bar/line charts](composition-fit.en.md#native-data-layers), using fixed-row/column data editing and the same export commands. Check fonts and fidelity in the target Office environment. Opening, editing, saving and reopening are separate checks.
+
+### HTML visual guardrails
+
+`audit_replay.cjs` (and `make_deck.py --verify-html` / `serve_deck.py` PPTX and PDF exports) reports `accent-area` and `text-contrast` issues (exit `2`) with page, layer, token, measured ratio, and threshold; skipped or exempted entries appear in `checks[].visualSkips`:
+
+- **Accent fill area (`accent-area`):** sums opaque/semi-transparent (`alpha >= 0.5`) `box` fills and `table` header fills where the color token name has an `accent`/`focus` segment, `color_roles.<token>` is `accent`/`focus`, or HSL meets `S >= 0.40` and `0.20 <= L <= 0.85` (counted once per physical layer, overlapping fills counted separately, clipped to canvas, ellipses by `π/4 × w × h`, chart data encodings excluded). Cap is `15%` on normal pages and `35%` on `cover`/`divider`/`section` (pattern ID or `role`; equality passes).
+- **Text contrast (`text-contrast`):** samples visible text centers against solid canvas/box fills underneath (`>= 3.0:1` for design tokens `>= 1.85 cqw` or `weight >= 600 && >= 1.46 cqw`, and single-line `< 1 cqw` `folio`/`footer`/`caption` up to 80 chars matched by layer ID or `slot` segment; `>= 4.5:1` otherwise). Text over images or non-solid surfaces is logged as undecidable in `visualSkips`—skipping does **not** establish visual pass.
+- **Template exemptions (`visual_exemptions`):** accepted only via `--inheritance-review inherited-layout.json` in `make_deck.py` / `serve_deck.py` (or `--verified-inheritance` reading its sibling report in standalone `audit_replay.cjs`; edit files have no exemption entry). Requires top-level `source_system_sha256` and `visual_exemptions` (`page`, `check`: `"accent-area" | "text-contrast"`, `reason`, optional top-level `layer`) matching unchanged inherited patterns/layers/styles (`visual-exemption` rejects invalid, extended, stale-hash, or unverified entries). These checks catch explainable layout defects rather than guaranteeing full WCAG compliance or overall aesthetics:
+  ```json
+  {
+    "source_system_sha256": "<64 hex>",
+    "visual_exemptions": [
+      {"page": "p01", "layer": "brand-panel", "check": "accent-area", "reason": "Preserve reviewed source brand block."},
+      {"page": "p02", "check": "text-contrast", "reason": "Reuse reviewed source template composition."}
+    ]
+  }
+  ```
 
 ### Direct export from the editor
 
