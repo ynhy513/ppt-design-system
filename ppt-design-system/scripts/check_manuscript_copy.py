@@ -34,12 +34,33 @@ def add_arguments(parser):
                         help="Independently recorded original inheritance review SHA-256 for legacy --edits")
 
 
+def width_chars(text):
+    """Yield the checker's width-folded characters and their original offsets."""
+    previous = None
+    for index, raw in enumerate(text):
+        folded = unicodedata.normalize("NFKC", raw) if 0xFF00 <= ord(raw) <= 0xFFEF else raw
+        for char in folded:
+            if previous is not None:
+                prior, start, end = previous
+                if "\u30a0" <= prior <= "\u30ff" and char in "\u3099\u309a":
+                    pair = prior + char
+                    combined = unicodedata.normalize("NFC", pair)
+                    if combined == pair:
+                        yield previous
+                        yield char, index, index + 1
+                    else:
+                        for letter in combined:
+                            yield letter, start, index + 1
+                    previous = None
+                    continue
+                yield prior, start, end
+            previous = (char, index, index + 1)
+    if previous is not None:
+        yield previous
+
+
 def normalize(text):
-    text = "".join(unicodedata.normalize("NFKC", char) if 0xFF00 <= ord(char) <= 0xFFEF else char
-                   for char in text)
-    # This limited compatibility block includes halfwidth voiced kana marks.
-    text = re.sub(r"([\u30a0-\u30ff])[\u3099\u309a]", lambda match: unicodedata.normalize("NFC", match[0]), text)
-    return " ".join(text.split())
+    return " ".join("".join(char for char, _, _ in width_chars(text)).split())
 
 
 def json_hash(value):

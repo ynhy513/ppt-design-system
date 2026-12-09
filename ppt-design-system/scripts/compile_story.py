@@ -25,8 +25,14 @@ def check_grammar(system, catalog, grammar, contracts):
     require(system["source"]["pages"] == catalog["pages"], "Catalog page count does not match")
     families, elements = system["families"], grammar["elements"]
     for key, evidence in system["evidence"].items():
-        require(all(ref in catalog["objects"] and catalog["objects"][ref]["page"] == evidence["page"]
-                    for ref in evidence.get("catalog_refs", ())), f"Unresolved scoped source objects on {key}")
+        for index, ref in enumerate(evidence.get("catalog_refs", ())):
+            item = catalog["objects"].get(ref)
+            expected = evidence["page"]
+            if item is None or item["page"] != expected:
+                observed = "is missing from the catalog" if item is None else f"is on page {item['page']}"
+                raise ValueError(f"Unresolved scoped source objects on {key} "
+                                 f"(evidence/{key}/catalog_refs/{index}): {ref!r} {observed}; "
+                                 f"evidence is on page {expected}, so cite a catalog object on the same page")
     for key, element in elements.items():
         require(element["family"] in families and families[element["family"]]["scope"] != "excluded",
                 f"Excluded or unknown element family: {key}")
@@ -38,8 +44,12 @@ def check_grammar(system, catalog, grammar, contracts):
         unresolved = set(element["tokens"]) - (available & catalog["tokens"].keys())
         require(not unresolved, f"Unresolved visual tokens on: {key} (elements/{key}/tokens): {', '.join(sorted(unresolved))}")
         require(element["relations"] and element["use"].strip(), f"Missing applicability on element: {key}")
-        if element["status"] == "extended":
-            require(element.get("change", "").strip(), f"Explain the extension on element: {key}")
+        if element["status"] == "extended" and not element.get("change", "").strip():
+            layers = [f"{recipe['pattern']}/{layer}" for recipe in grammar["recipes"].values()
+                      for layer in recipe["use_elements"].get(key, [])]
+            actual = repr(element["change"]) if "change" in element else "missing"
+            raise ValueError(f"Explain the extension on element: {key} (elements/{key}/change) is {actual}; "
+                             f"describe the specific change; layers: {', '.join(dict.fromkeys(layers)) or '(unbound)'}")
     for key, recipe in grammar["recipes"].items():
         pattern_id = recipe["pattern"]
         require(pattern_id in contracts, f"Unknown pattern on recipe: {key}")
@@ -50,8 +60,13 @@ def check_grammar(system, catalog, grammar, contracts):
         covered = set()
         for element, layers in uses.items():
             spec = elements[element]
-            require(recipe["relation"] in spec["relations"] and spec["family"] == family,
-                    f"Incompatible element on {key}: {element}")
+            context = f"Incompatible element on {key}: {element} (pattern {pattern_id}, layers {layers!r})"
+            require(recipe["relation"] in spec["relations"],
+                    f"{context}; elements/{element}/relations={spec['relations']!r} must include "
+                    f"recipes/{key}/relation={recipe['relation']!r}; bind an applicable element "
+                    "or document the relation in its applicability")
+            require(spec["family"] == family, f"{context}; elements/{element}/family={spec['family']!r}; "
+                    f"bind an element in the pattern family {family!r}")
             unknown = set(layers) - ids
             require(not unknown, f"Unknown layer binding on {key}/{element}: {', '.join(sorted(unknown))}")
             if spec["kind"] == "background":

@@ -70,13 +70,31 @@ def opaque(color):
     return len(color) == 7 or color[-2:].upper() == "FF"
 
 
-def check_layers(layers, system, motif_slots=None):
+def data_stroke_message(layer, path):
+    return (f"Unknown stroke token on {layer['id']} ({path}/stroke): got {layer['stroke']!r}; "
+            "select a color token ID from tokens/colors and put the line width token in weight")
+
+
+def evidence_region_message(key, region):
+    return (f"Unassigned page or invalid region: {key} (evidence/{key}/region)={region!r}; "
+            "use [x, y, width, height] with positive dimensions wholly inside the 0–100 source canvas")
+
+
+IMAGE_FIELDS = {"position": "set two percentage coordinates [x, y] in 0–100",
+                "fit": "set cover, contain or fill"}
+
+
+def check_layers(layers, system, motif_slots=None, *, path="layers"):
     inside_motif = motif_slots is None
     ids, slots = set(), {}
-    for layer in layers:
+    for index, layer in enumerate(layers):
         kind, identifier = layer["kind"], layer["id"]
         required, optional = FIELDS[kind]
         fields = layer.keys() - {"kind", "id"}
+        if kind == "image":
+            missing = [f"{path}/{index}/{field} missing; {hint}" for field, hint in IMAGE_FIELDS.items()
+                       if field not in fields]
+            require(not missing, f"Invalid fields for {identifier}: {', '.join(missing)}")
         require(required <= fields <= required | optional, f"Invalid fields for {identifier}")
         require(identifier not in ids, f"Duplicate layer: {identifier}")
         ids.add(identifier)
@@ -84,7 +102,10 @@ def check_layers(layers, system, motif_slots=None):
             require(box_ok(layer["box"]), f"Out-of-canvas layer: {identifier}")
         for field, group in TOKEN_GROUPS.items():
             if field in layer:
-                require(layer[field] in system["tokens"][group], f"Unknown {field} token on {identifier}")
+                if layer[field] not in system["tokens"][group]:
+                    if field == "stroke" and kind in {"chart", "table"}:
+                        raise ValueError(data_stroke_message(layer, f"{path}/{index}"))
+                    raise ValueError(f"Unknown {field} token on {identifier}")
         colors = system["tokens"]["colors"]
         for field in ("ink", "header_fill"):
             if field in layer:
@@ -169,7 +190,22 @@ def omittable_layer_slots(system, page):
 
 
 def check_system(system):
-    validate(system, load(SCHEMA))
+    try:
+        validate(system, load(SCHEMA))
+    except ValidationError as error:
+        path = list(error.absolute_path)
+        if len(path) >= 3 and path[0] == "evidence" and path[2] == "region":
+            raise ValueError(evidence_region_message(path[1], system["evidence"][path[1]]["region"])) from None
+        if len(path) >= 5 and path[0] == "patterns" and path[2] == "layers":
+            layer = system["patterns"][path[1]]["layers"][path[3]]
+            field = path[4]
+            address = "/".join(map(str, path[:4]))
+            if layer["kind"] in {"chart", "table"} and field == "stroke":
+                raise ValueError(data_stroke_message(layer, address)) from None
+            if layer["kind"] == "image" and field in IMAGE_FIELDS:
+                raise ValueError(f"Invalid fields for {layer['id']}: {address}/{field}={layer[field]!r}; "
+                                 f"{IMAGE_FIELDS[field]}") from None
+        raise
     family = system["primary_family"]
     families, evidence, rules = (system[key] for key in ("families", "evidence", "rules"))
     require([name for name, item in families.items() if item["scope"] == "primary"] == [family],
@@ -178,7 +214,9 @@ def check_system(system):
     require(len(set(assigned)) == len(assigned), "A source page may be assigned to only one family")
     require(all(p <= system["source"]["pages"] for p in assigned), "Family page out of bounds")
     for key, item in evidence.items():
-        require(item["page"] in assigned and box_ok(item["region"]), f"Unassigned page or invalid region: {key}")
+        require(item["page"] in assigned, f"Unassigned page or invalid region: {key} "
+                f"(evidence/{key}/page)={item['page']}; use a family page from {sorted(assigned)}")
+        require(box_ok(item["region"]), evidence_region_message(key, item["region"]))
     for name, item in families.items():
         if backdrop := item.get("backdrop"):
             reference = evidence.get(backdrop["evidence"])
@@ -199,7 +237,8 @@ def check_system(system):
     require(system["token_rules"].keys() == token_keys, "Every token needs exactly one provenance rule")
     for name, rule in system["token_rules"].items():
         require(rule in rules, f"Unknown token rule on {name}")
-    motif_slots = {name: check_layers(layers, system)[1] for name, layers in system["motifs"].items()}
+    motif_slots = {name: check_layers(layers, system, path=f"motifs/{name}")[1]
+                   for name, layers in system["motifs"].items()}
     contracts = {}
     allowed = {page for item in families.values() if item["scope"] != "excluded" for page in item["pages"]}
     for key, pattern in system["patterns"].items():
@@ -208,7 +247,7 @@ def check_system(system):
         require(pattern["background"] in system["tokens"]["colors"], f"Unknown background on {key}")
         require(opaque(system["tokens"]["colors"][pattern["background"]]), f"Background must be opaque: {key}")
         require(all(ref in rules for ref in pattern["rules"]), f"Unknown rule on {key}")
-        contracts[key] = check_layers(pattern["layers"], system, motif_slots)
+        contracts[key] = check_layers(pattern["layers"], system, motif_slots, path=f"patterns/{key}/layers")
         if requirements := pattern.get("required_fixed_assets"):
             layers = {layer["id"]: layer for layer in pattern["layers"]}
             for layer_id, requirement in requirements.items():
@@ -236,9 +275,10 @@ def check_system(system):
     return contracts
 
 
-def check_source(system, source):
+def check_source(system, source, *, source_sha256=None):
     kind = system["source"]["kind"]
-    require(digest(source) == system["source"]["sha256"], "Source SHA-256 does not match")
+    fingerprint = source_sha256 if source_sha256 is not None else digest(source)
+    require(fingerprint == system["source"]["sha256"], "Source SHA-256 does not match")
     if kind == "pptx":
         from pptx_source import load_source, source_shape
         from style_catalog import embedded_images

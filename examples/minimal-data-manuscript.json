@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "chapters": [
+    {
+      "id": "regional-orders",
+      "relation": "comparison",
+      "intent": "Week 3 orders by region",
+      "fields": {
+        "title": "Example: Week 3 orders by region",
+        "data": "{\"categories\":[\"West\",\"East\",\"North\"],\"series\":[{\"name\":\"Order count\",\"values\":[24,18,12]}],\"unit\":\"orders\"}"
+      },
+      "items": []
+    },
+    {
+      "id": "weekly-orders",
+      "relation": "trend",
+      "intent": "Orders by week",
+      "fields": {
+        "title": "Example: Orders by week",
+        "data": "{\"categories\":[\"1\",\"2\",\"3\"],\"series\":[{\"name\":\"Order count\",\"values\":[30,42,54]}],\"unit\":\"orders\"}"
+      },
+      "items": []
+    },
+    {
+      "id": "order-detail",
+      "relation": "lookup",
+      "intent": "Week 3 order detail",
+      "fields": {
+        "title": "Example: Week 3 order detail",
+        "data": "{\"headers\":[\"Region\",\"Order count\"],\"rows\":[[\"West\",\"24\"],[\"East\",\"18\"],[\"North\",\"12\"]]}"
+      },
+      "items": []
+    }
+  ]
+}

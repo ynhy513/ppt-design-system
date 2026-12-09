@@ -42,7 +42,8 @@
           "region": {"$ref": "#/$defs/box"},
           "objects": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 1}},
           "catalog_refs": {"$ref": "#/$defs/ids"},
-          "finding": {"$ref": "#/$defs/note"}
+          "finding": {"$ref": "#/$defs/note"},
+          "lines": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer", "minimum": 1}}
         }
       }
     },

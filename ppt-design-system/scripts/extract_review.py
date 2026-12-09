@@ -13,6 +13,7 @@ from PIL import Image
 from compile_story import check_manuscript, compile_story
 from design_replay import digest, load, reject_constant, reject_duplicates, require
 from image_decisions import ACTIONS, image_report, pdf_signals
+from markdown_design import markdown_draft
 from package_design import MANIFEST, ZIP_ROOT, check_directory, check_zip
 from style_catalog import catalog as pptx_catalog
 
@@ -300,6 +301,21 @@ def coverage_markdown(report):
 
 
 def scaffold(scan, out):
+    if scan.is_file():
+        require(scan.suffix.lower() in {".md", ".markdown"}, "Scaffold source file must be Markdown")
+        raw = scan.read_bytes()
+        fingerprint = sha256(raw).hexdigest()
+        draft, fonts = markdown_draft(raw, fingerprint)
+        save_json(out / "design-system.draft.json", draft)
+        save_json(out / "style-grammar.draft.json", {
+            "version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {},
+        })
+        save_json(out / "scaffold-report.json", {
+            "status": "draft", "source_sha256": fingerprint, "fonts": fonts,
+            "pending": ["primary_family", "families", "rules", "tokens.type", "token_rules",
+                        "patterns", "elements", "recipes"],
+        })
+        return
     catalog_path = scan / "element-catalog.json"
     manifest_path = scan / "assets/assets-manifest.json"
     catalog, manifest = load(catalog_path), load(manifest_path)
@@ -337,7 +353,7 @@ def main():
     assess.add_argument("--baseline", type=Path, help="Optional baseline pack for before/after comparison")
     assess.add_argument("--review", type=Path, help="Optional source-backed manual gap decisions")
     draft = subcommands.add_parser("scaffold", help="Write a source-bound skeleton for human review")
-    draft.add_argument("scan", type=Path, help="Output directory of the scan command")
+    draft.add_argument("scan", type=Path, help="Scan output directory or source Markdown file")
     draft.add_argument("--out", type=Path, required=True, help="New skeleton directory")
     for command in (scan, assess):
         command.add_argument("--out", type=Path, required=True, help="New report directory")

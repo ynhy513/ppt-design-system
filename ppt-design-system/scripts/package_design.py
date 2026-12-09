@@ -12,7 +12,8 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 from jsonschema import ValidationError
 
 from compile_story import check_grammar
-from design_replay import check_system, font_styles
+from design_replay import check_source, check_system, font_styles
+from markdown_design import markdown_issues
 
 ROOT_FILES = {"STYLE.md", "design-system.json", "element-catalog.json", "style-grammar.json"}
 MANIFEST = "assets/assets-manifest.json"
@@ -33,7 +34,7 @@ def evidence_objects(record):
     }
 
 
-def validate_pack(names, read):
+def validate_pack(names, read, *, source=None):
     required = ROOT_FILES | {MANIFEST}
     errors = [f"Missing required file: {name}" for name in sorted(required - names)]
     errors += [f"Unexpected top-level file: {name}" for name in sorted(names - required)
@@ -46,6 +47,13 @@ def validate_pack(names, read):
     system, catalog, grammar, manifest = (json.loads(read(name)) for name in
         ("design-system.json", "element-catalog.json", "style-grammar.json", MANIFEST))
     check_grammar(system, catalog, grammar, check_system(system))
+    if source is not None:
+        if system["source"]["kind"] == "markdown":
+            raw = source.read_bytes()
+            check_source(system, source, source_sha256=sha256(raw).hexdigest())
+            errors.extend(markdown_issues(system, raw))
+        else:
+            check_source(system, source)
     if manifest["version"] != 1 or manifest["source_sha256"] != catalog["source_sha256"]:
         errors.append("Asset manifest version or source fingerprint does not match")
 
@@ -176,7 +184,7 @@ def validate_pack(names, read):
     return errors
 
 
-def check_zip(path):
+def check_zip(path, *, source=None):
     with ZipFile(path) as archive:
         entries = archive.infolist()
         names = [entry.filename for entry in entries]
@@ -188,15 +196,15 @@ def check_zip(path):
         errors = [f"File outside design-pack/: {name}" for name in sorted(files)
                   if not name.startswith(ZIP_ROOT)]
         pack_names = {name[len(ZIP_ROOT):] for name in files if name.startswith(ZIP_ROOT)}
-        return errors + validate_pack(pack_names, lambda name: archive.read(ZIP_ROOT + name))
+        return errors + validate_pack(pack_names, lambda name: archive.read(ZIP_ROOT + name), source=source)
 
 
-def check_directory(path, output):
+def check_directory(path, output, *, source=None):
     entries = list(path.rglob("*"))
     if any(entry.is_symlink() for entry in entries):
         return ["Design pack has symbolic links"]
     files = {entry.relative_to(path).as_posix(): entry for entry in entries if entry.is_file()}
-    errors = validate_pack(files.keys(), lambda name: files[name].read_bytes())
+    errors = validate_pack(files.keys(), lambda name: files[name].read_bytes(), source=source)
     if not errors and output is not None:
         if output.resolve().is_relative_to(path.resolve()):
             return ["Output ZIP must be outside the design pack"]
@@ -211,12 +219,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pack", type=Path, help="Design pack directory or existing ZIP")
     parser.add_argument("--out", type=Path, help="Write a new source-only ZIP from a directory")
+    parser.add_argument("--source", type=Path, help="Verify the original source and its declared Markdown tokens")
     args = parser.parse_args()
     try:
         if args.pack.is_dir():
-            errors = check_directory(args.pack, args.out)
+            errors = check_directory(args.pack, args.out, source=args.source)
         elif args.out is None:
-            errors = check_zip(args.pack)
+            errors = check_zip(args.pack, source=args.source)
         else:
             parser.error("--out requires a design pack directory")
     except (OSError, BadZipFile, ValueError, KeyError, TypeError, ValidationError) as error:

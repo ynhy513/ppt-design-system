@@ -31,3 +31,15 @@ jobs:
           python ppt-design-system/scripts/make_deck.py examples/minimal-pack examples/minimal-manuscript.json
           --original examples/minimal-original.txt --copy-map examples/minimal-copy-map.json
           --verify-html --out /tmp/ppt-design-system-minimal
+      - run: >-
+          python ppt-design-system/scripts/package_design.py examples/minimal-data-pack
+          --source examples/minimal-data-source.md --out /tmp/ppt-minimal-data-pack.zip
+      - run: >-
+          python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json
+          --original examples/minimal-data-original.txt --pack /tmp/ppt-minimal-data-pack.zip
+          --out /tmp/ppt-minimal-data-copy-map.json
+      - run: >-
+          python ppt-design-system/scripts/make_deck.py /tmp/ppt-minimal-data-pack.zip examples/minimal-data-manuscript.json
+          --original examples/minimal-data-original.txt --copy-map /tmp/ppt-minimal-data-copy-map.json
+          --verify-html --out /tmp/ppt-design-system-minimal-data
+      - run: jq -e '.delivery_status == "layout_checked"' /tmp/ppt-design-system-minimal-data/make-report.json
