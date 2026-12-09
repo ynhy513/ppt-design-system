@@ -24,45 +24,46 @@ Build reusable presentation design packs and editable HTML / native PPTX decks.
 
 Without a concrete reference or approved pack, follow [style selection](references/style-selection.en.md) and [preflight rules](references/style-preflight.en.md):
 
-1. Search and view real visual references before choosing (familiarity, old packs, or delegated choice never waive research; only an explicit user waiver does).
+1. Search and view visual references first (familiarity, old packs, or delegated choice never waive research; only explicit user waiver does).
 2. Ask whether to use direct brand/IP imagery or independent similar-style assets, render 2–3 distinct directions with identical sample copy, and wait for user choice.
-3. Pass `--style-request original-request.txt --style-selection style-selection.json` into `make_deck.py` and `serve_deck.py`.
+3. Pass `--style-request original-request.txt --style-selection style-selection.json` to `make_deck.py` and `serve_deck.py`.
 
 ## Extract
 
-For `DESIGN.md` (`.md`/`.markdown`), scaffold `tokens.colors` and `font`-only `tokens.type` with `extract_review.py scaffold DESIGN.md --out draft-pack`, complete metrics/rules/recipes manually (drafts are not deliverable), and package with `--source DESIGN.md` to enforce declared colors and sans-serif alignment unless bound `1:1` per token via `extended` + source lines ([Markdown guide](references/markdown-design.en.md)). For PPTX, PDF, or screenshots:
+For `DESIGN.md` (`.md`/`.markdown`), scaffold `tokens.colors` and `font`-only `tokens.type` via `extract_review.py scaffold DESIGN.md --out draft-pack`, complete metrics/rules/recipes manually (drafts are not deliverable), and package with `--source DESIGN.md` to enforce declared colors and sans-serif alignment unless bound `1:1` per token via `extended` + source lines ([Markdown guide](references/markdown-design.en.md)). For PPTX/PDF/screenshots:
 
 1. Scan assets, coverage, and draft image decisions, then scaffold ([workflow](references/workflow.en.md#automatic-asset-inventory-and-component-coverage)):
    ```bash
    python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
    python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
    ```
-   `scaffold` never infers layouts or recipes.
-2. Copy `element-catalog.json` and `assets/` from `extract-scan/` into `design-pack/`, complete `design-system.draft.json` / `style-grammar.draft.json` as `design-system.json` / `style-grammar.json`, and add `STYLE.md` ([image roles](references/image-roles.en.md), [surface evidence](references/style-guide.en.md#surface-language-and-implementation), [color fields](references/color-language.en.md)):
+   For PPTX/PDF, `scaffold` copies `<= 15` web originals (`<= 8 MiB`; PNG/JPG/WebP/SVG, skipping TIFF/EMF/BIN/masked PDFs) and drafts `1` cover + `<= 3` pages with `image` frames (`fit`/`position`) and `<= 6` text slots. Keep core brand visuals rather than zeroing `fixed_assets`; trim extras, bind semantics/provenance, and write `style-grammar.json` (`draft` is non-deliverable and never infers recipes).
+2. Complete `design-pack/` (`STYLE.md`, `design-system.json`, `element-catalog.json`, `style-grammar.json`, `assets/`) via [image roles](references/image-roles.en.md), [surface evidence](references/style-guide.en.md#surface-language-and-implementation), and [color fields](references/color-language.en.md):
    - Colors: 6/8-digit hex only (`#RRGGBB`/`#RRGGBBAA`, never `rgba()`); alpha only on fill/stroke, never `text.ink`, `patterns.*.background`, or `AA=00` hiding.
-   - Declare `box.shape` as `"ellipse"` (`radius` optional/ignored) for true circles and deliberate ellipses; never fake circles with `"rect"` + large `radius`.
-   - `tokens.type.*.size` (in cqw) goes down to `0.6` (`16:9` `13.333 in` => `1 cqw = 9.6 pt`, `0.6 cqw ≈ 5.76 pt`) for short metadata only.
+   - `box.shape`: `"ellipse"` (`radius` optional/ignored) for circles and ellipses; never fake circles with `"rect"` + large `radius`.
+   - `tokens.type.*.size` (cqw): down to `0.6` (`16:9` `13.333 in` => `1 cqw = 9.6 pt`, `0.6 cqw ≈ 5.76 pt`) for short metadata only.
 3. Replay representative pages (`design_replay.py` + `audit_replay.cjs`; [replay command](references/reproducibility.en.md#tools-and-limits)), then assess and package ([packaging rules](references/workflow.en.md#validate-a-deliverable-design-pack)):
    ```bash
    python ppt-design-system/scripts/extract_review.py assess extract-scan --pack design-pack --out baseline-review
    python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
    ```
+   With `>= 3` PPTX/PDF web originals, `package_design.py` rejects packs whose `patterns`/`motifs` use no source `fixed_assets` (`Source artwork reuse required`) unless `design-system.json` sets a concrete top-level `source_asset_waiver`.
 
 ## Reuse
 
 Keep the frozen source pack independent; put production adaptations in a working copy.
 
-1. Normalize user copy into `manuscript.json` ([compiler guide](references/element-compilation.en.md)). Pass `""` for intentionally empty slots (skipped across HTML/audit/PPTX with no empty box). For comparisons or trends, use native `kind: "chart"` (see `examples/minimal-data-pack/`) rather than faking charts with multiple `box` rectangles.
-2. **Copy fidelity gate (stop for confirmation):** Generate `copy-map.json` (new `--out` path; deterministic longest-first matching; review repeated spans) and verify ([copy check](references/workflow.en.md#copy-fidelity-check)):
+1. Normalize copy into `manuscript.json` ([compiler guide](references/element-compilation.en.md)). Pass `""` for empty slots (skipped across HTML/audit/PPTX with no empty box). For comparisons or trends, use native `kind: "chart"` (`examples/minimal-data-pack/`) rather than faking charts with `box` rectangles.
+2. **Copy fidelity gate (stop for confirmation):** Generate `copy-map.json` (new `--out` path; longest-first matching; review repeated spans) and verify ([copy check](references/workflow.en.md#copy-fidelity-check)):
    ```bash
    python ppt-design-system/scripts/build_copy_map.py manuscript.json \
      --original original.txt --pack design-pack.zip --out copy-map.json
    python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
      --original original.txt --copy-map copy-map.json --out copy-report.json
    ```
-   Generating the map is not approval. Zero-diff copy passes without approval (`original.txt` holds on-slide copy only). Added copy, fixed template text, or manual `folio`/page numbers not in `original.txt` require `"origin": "added"` and **explicit user approval** (`copy-approval.json`, bound to effective inputs/diff). Missing comparison or required approval caps status at `draft`.
-3. Compile `manuscript.json` to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)); for visual-only storyboards, return page roles/slots before drafting copy ([storyboard guide](references/visual-storyboard.en.md)).
-4. Record adaptations in `inherited-layout.json` ([inheritance review](references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)). If host fonts are missing, declare `font_substitution` (`{"Font": {"to": "Replacement", "reason": "..."}}`) there instead of editing the source pack.
+   Map generation is not approval. Zero-diff copy passes without approval (`original.txt` holds on-slide copy only). Added text, template labels, or manual `folio`/page numbers not in `original.txt` require `"origin": "added"` and **explicit user approval** (`copy-approval.json`, bound to effective inputs/diff); missing checks or approval cap status at `draft`.
+3. Compile `manuscript.json` to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)); for visual-only storyboards, return page roles/slots first ([storyboard guide](references/visual-storyboard.en.md)).
+4. Record adaptations in `inherited-layout.json` ([inheritance review](references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)); declare missing host fonts via `font_substitution` (`{"Font": {"to": "Replacement", "reason": "..."}}`) without editing the source pack.
 
 ## Make
 
@@ -81,8 +82,8 @@ Deliver via batch build or local editor using `manuscript.json` ([HTML rules](re
     --assets ./content-assets --inheritance-review inherited-layout.json \
     --original original.txt --copy-map copy-map.json --name "Presentation"
   ```
-  Pass `--approval copy-approval.json` when differences exist. Material input/copy/diff edits or missing comparison/approval cap exports at `draft` (unchanged or reverted edits matching bindings keep prior approval); re-check HTML/PPTX with `check_manuscript_copy.py --edits` (passing same `--inheritance-review` if used, plus `--legacy-review-sha256` from an archived original review only for legacy inherited patches; [workflow](references/workflow.en.md#copy-fidelity-check)).
+  Pass `--approval copy-approval.json` when diffs exist. Material input/copy/diff edits or missing checks/approval cap exports at `draft` (unchanged or reverted edits matching bindings keep prior approval); re-check HTML/PPTX with `check_manuscript_copy.py --edits` (plus same `--inheritance-review` if used, and `--legacy-review-sha256` from an archived original review only for legacy inherited patches; [workflow](references/workflow.en.md#copy-fidelity-check)).
 
 **Done means:**
-- `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and artifact copy checks pass (`make-report.json` status `layout_checked`, not `draft` or `rejected`), confirming no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy changes.
-- Manually review thumbnails and reading size for overlap, reading order, color fields, image crops, proportional data bars, and rasterized/Office text; open `.pptx` in PowerPoint/Office to verify editable native objects and substituted fonts.
+- `--verify-html` / `node ppt-design-system/scripts/audit_replay.cjs` and copy checks pass (`make-report.json` status `layout_checked`): no overflow, collisions, `<1px` motif strokes, distorted un-typed dots/circles, undeclared font swaps, or unapproved copy.
+- Manually review thumbnails and reading size for overlap, reading order, color fields, image crops, proportional data bars, and raster/Office text; open `.pptx` in PowerPoint to verify editable native objects and substituted fonts.
