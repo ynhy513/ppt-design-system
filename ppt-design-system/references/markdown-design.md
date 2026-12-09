@@ -23,10 +23,10 @@ python ppt-design-system/scripts/package_design.py ./design-pack --source DESIGN
 python ppt-design-system/scripts/package_design.py /tmp/design-pack.zip --source DESIGN.md
 ```
 
-- `scaffold` 输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json`，写入真实文件字节 SHA-256、`source.kind: "markdown"`、`pages: 1`、`tokens.colors`、字体清单（报告 `fonts`，含 `font` 与 `lines`）、`evidence.finding` 及从 1 起计的 `evidence.<id>.lines`。字号、字重、行距和交付结构仍须人工补齐——草案不能直接交付。
-- 色值抽取涵盖原文显式 6/8 位 hex、CSS 自定义属性（可解析到明确字面值）、YAML frontmatter 与行内色板；字体从显式 CSS、frontmatter 与明确的通用字体体系提取。hex 字母归一为大写（末尾 `FF` 等同 6 位，其他 alpha 必须精确匹配）。原文无 hex 时草案色集为空，打包时每个新增颜色 token 均须逐个绑定延展规则。
-- 明确传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时才执行源色板与字体核对（不传 `--source` 保持旧打包调用兼容）。未在源文声明的色值，或源文明确使用无衬线体系且未声明衬线时出现已识别衬线家族（`serif`、`Mincho`、`Songti` 等），会以 `markdown-color` 或 `markdown-font` 报错拒包（退出码 `2`；`make_deck.py` 对已验证原文也执行同一字体规则）。
-- 允许延展时，须逐 token（一对一）将 `token_rules["colors.<id>"]` 或 `token_rules["type.<id>"]` 指向 `rules.<id>.kind = "extended"`，在 `statement` 写明延展理由，并在 `evidence` 引用含 `lines: [<行号>, ...]` 的证据（至少包含一行已识别的颜色或字体声明；原文完全无该类别声明时可引用非空正文行说明缺口）。不得用 `STYLE.md` 通用描述或无源行声明绕过门禁：
+- `scaffold` 输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json`，写入基于原始字节的 SHA-256、`source.kind: "markdown"`、`pages: 1`、`tokens.colors`、仅含 `font` 的 `tokens.type` 草案、`evidence.finding` 及从 1 起计的 `evidence.<id>.lines`。排版数值、规则与配方仍须人工补齐后再打包——草案不能直接交付。
+- 色板提取原文显式 6/8 位 hex（忽略大小写；`#RRGGBBFF` 等同 `#RRGGBB`，其余 alpha 保留），CSS `var(--name)` 与 YAML `{colors.name}` 仅在可唯一追溯到显式字面值时解析（循环、冲突与悬空引用不会增加允许值）；字体从显式 CSS、frontmatter 与明确通用字体体系提取。未声明 hex 时允许色板为空，每个使用的颜色仍需独立延展依据。
+- `package_design.py --source DESIGN.md` 对目录和 ZIP 均核对原始 SHA-256，并在 `source.kind == "markdown"` 时执行色板与字体一致性门禁（省略 `--source` 保持旧打包调用兼容；Make 与 Replay 沿用既有源指纹接口）。未在源文声明的颜色报错 `markdown-color`、`colors.<id>=<value>`、允许色板与修正方式；明确无衬线且无衬线声明的源中，目标出现可识别衬线（含 `serif`、`Mincho`、`Songti`、`宋体`）报 `markdown-font`、`type.<id>=<font>` 与依据行号（无法判明源字体体系时不作无衬线推断）。
+- 延展须逐 token（一对一）从 `token_rules["colors.<id>"]` 或 `token_rules["type.<id>"]` 指向专供该 token 的 `rules.<id>`（`kind: "extended"`、保留 `policy`/`evidence`，并在 `statement` 写明具体用途与原因），`evidence.*.lines` 引用有效非空源行（源有同类可识别声明时至少命中一条声明行）。多个 token 共用一条规则或仅在 `STYLE.md` 说明均无法通过：
   ```json
   {
     "token_rules": {"colors.extra": "extra-color"},

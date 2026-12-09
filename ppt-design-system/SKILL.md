@@ -30,7 +30,7 @@ Without a concrete reference or approved pack, follow [style selection](referenc
 
 ## Extract
 
-For `DESIGN.md` (`.md`/`.markdown`), scaffold color/font tokens with `extract_review.py scaffold DESIGN.md --out draft-pack`, complete sizes/weights/layouts manually (drafts are not deliverable), and package with `--source DESIGN.md` to enforce declared colors and sans-serif fonts unless bound per token via `extended` + source-line `evidence` ([Markdown guide](references/markdown-design.en.md)). For PPTX, PDF, or screenshots:
+For `DESIGN.md` (`.md`/`.markdown`), scaffold `tokens.colors` and `font`-only `tokens.type` with `extract_review.py scaffold DESIGN.md --out draft-pack`, complete metrics/rules/recipes manually (drafts are not deliverable), and package with `--source DESIGN.md` to enforce declared colors and sans-serif alignment unless bound `1:1` per token via `extended` + source lines ([Markdown guide](references/markdown-design.en.md)). For PPTX, PDF, or screenshots:
 
 1. Scan assets, coverage, and draft image decisions, then scaffold ([workflow](references/workflow.en.md#automatic-asset-inventory-and-component-coverage)):
    ```bash
@@ -53,12 +53,14 @@ For `DESIGN.md` (`.md`/`.markdown`), scaffold color/font tokens with `extract_re
 Keep the frozen source pack independent; put production adaptations in a working copy.
 
 1. Normalize user copy into `manuscript.json` ([compiler guide](references/element-compilation.en.md)). Pass `""` for intentionally empty slots (skipped across HTML/audit/PPTX with no empty box). For comparisons or trends, use native `kind: "chart"` (see `examples/minimal-data-pack/`) rather than faking charts with multiple `box` rectangles.
-2. **Copy fidelity gate (stop for confirmation):** Map raw copy in `copy-map.json` and run ([copy check](references/workflow.en.md#copy-fidelity-check)):
+2. **Copy fidelity gate (stop for confirmation):** Generate `copy-map.json` (new `--out` path; deterministic longest-first matching; review repeated spans) and verify ([copy check](references/workflow.en.md#copy-fidelity-check)):
    ```bash
+   python ppt-design-system/scripts/build_copy_map.py manuscript.json \
+     --original original.txt --pack design-pack.zip --out copy-map.json
    python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
      --original original.txt --copy-map copy-map.json --out copy-report.json
    ```
-   Zero-diff copy passes without approval (keep `original.txt` to on-slide copy only). Added copy, fixed template text, or manual `folio`/page numbers not in `original.txt` require `"origin": "added"` (disclosure) and **explicit user approval** (`copy-approval.json`, bound to effective inputs/diff). Missing comparison or required approval caps status at `draft`.
+   Generating the map is not approval. Zero-diff copy passes without approval (`original.txt` holds on-slide copy only). Added copy, fixed template text, or manual `folio`/page numbers not in `original.txt` require `"origin": "added"` and **explicit user approval** (`copy-approval.json`, bound to effective inputs/diff). Missing comparison or required approval caps status at `draft`.
 3. Compile `manuscript.json` to `storyboard.json` and `compile-report.json` ([extensions](references/element-compilation.en.md#4-design-extensions), [structural components](references/structural-components.en.md)); for visual-only storyboards, return page roles/slots before drafting copy ([storyboard guide](references/visual-storyboard.en.md)).
 4. Record adaptations in `inherited-layout.json` ([inheritance review](references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)). If host fonts are missing, declare `font_substitution` (`{"Font": {"to": "Replacement", "reason": "..."}}`) there instead of editing the source pack.
 
@@ -72,7 +74,7 @@ Deliver via batch build or local editor using `manuscript.json` ([HTML rules](re
     --assets ./content-assets --inheritance-review inherited-layout.json \
     --original original.txt --copy-map copy-map.json --verify-html --out ./build
   ```
-  Pass `--approval copy-approval.json` when differences exist (and `--source DESIGN.md` for Markdown packs). `--inheritance-review`, `--original`, `--copy-map`, and `--approval` are optional; omitting comparison or required approval caps status at `draft`.
+  Pass `--approval copy-approval.json` when differences exist. `--inheritance-review`, `--original`, `--copy-map`, and `--approval` are optional; omitting comparison or required approval caps status at `draft`.
 - **Local editor (live PPTX/PDF export):**
   ```bash
   python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \

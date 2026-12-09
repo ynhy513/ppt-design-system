@@ -31,7 +31,7 @@ python ppt-design-system/scripts/extract_review.py assess extract-scan --pack co
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
 
-`scaffold` 既可读取既有扫描目录（`element-catalog.json` 与 `assets/assets-manifest.json`），也可直接接收 UTF-8 的 `.md`／`.markdown` 规范文件（`DESIGN.md`），输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json` 并填入真实 SHA-256 及待补项（对 Markdown 会抽取 hex/CSS/frontmatter 色值、字体清单与从 1 起计的行号证据；字号、字重、行距与交付结构仍须人工补齐——草案不能直接交付，见[Markdown 设计规范](markdown-design.md)）。该命令不自动推断版式或配方；输入缺失、来源不一致或输出目录已存在时退出码为 `2`。
+`scaffold` 既可读取既有扫描目录（`element-catalog.json` 与 `assets/assets-manifest.json`），也可直接接收 UTF-8 的 `.md`／`.markdown` 规范文件（`DESIGN.md`），输出 `design-system.draft.json`、`style-grammar.draft.json` 与 `scaffold-report.json` 并填入基于原始字节的 SHA-256 及待补项（对 Markdown 会写入 `source.kind="markdown"`、`pages=1`，抽取显式 hex 及可唯一追溯的 `var(--name)`／`{colors.name}` 色值、仅含 `font` 的 `tokens.type` 草案与从 1 起计的 `evidence.*.lines`／`finding`；排版数值、规则与配方仍须人工补齐——草案不能直接交付，见[Markdown 设计规范](markdown-design.md)）。该命令不自动推断版式或配方；输入缺失、来源不一致或输出目录已存在时退出码为 `2`。
 
 两步都输出 `asset-inventory.md`、`component-coverage.md` 和 `component-coverage.json`。用新的输出目录保留每轮结果。扫描阶段同时生成 `element-catalog.json` 和 `assets/assets-manifest.json`，供挑选入包的原件和区域。PPTX 扫描可见幻灯片对象树中的内嵌图，保留对象实例、包内地址和裁切。PDF 按绘制实例导出图流，原件按指纹去重，另记区域、滤镜和解码或掩码依赖。截图只登记整张图的像素证据，后续可登记裁切及重建件。母版独有的对象、链接资源、PDF 矢量绘图和截图内分层需要结合原稿另行审阅。
 
@@ -79,20 +79,32 @@ python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 python ppt-design-system/scripts/package_design.py examples/minimal-pack
 python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json \
+  --original examples/minimal-data-original.txt --pack examples/minimal-data-pack \
+  --out /tmp/minimal-data-copy-map.json
 python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
-  --source examples/minimal-data-source.md --original examples/minimal-data-original.txt \
-  --copy-map examples/minimal-data-copy-map.json --verify-html --out /tmp/minimal-data
+  --original examples/minimal-data-original.txt --copy-map examples/minimal-data-copy-map.json \
+  --verify-html --out /tmp/minimal-data
 ```
 
-结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。单页最小样例位于 `examples/minimal-pack/`（配合 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）；三页原生数据层样例位于 `examples/minimal-data-pack/`（配合外侧 `examples/minimal-data-manuscript.json`、`examples/minimal-data-original.txt`、`examples/minimal-data-copy-map.json` 与 `examples/minimal-data-source.md`，三页依次为 `bar` 柱状图 `BAR_CLUSTERED`、`line` 折线图 `LINE` 与 `table` 表格，用 `path` + `data_path` 映射原文）。**有比较或趋势数据时须优先使用原生 `kind: "chart"`，不得用多个 `box` 矩形拼假柱图。**
+结构校验除 `references/design-system.schema.json` 外，还接入了 `ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`。单页最小样例位于 `examples/minimal-pack/`（配合 `examples/minimal-manuscript.json`、`examples/minimal-original.txt`、`examples/minimal-copy-map.json`）；三页原生数据层样例位于 `examples/minimal-data-pack/`（配合外侧 `examples/minimal-data-manuscript.json`、`examples/minimal-data-original.txt`、`examples/minimal-data-copy-map.json` 与 `examples/minimal-data-source.md`，三页依次为原生 `BAR_CLUSTERED` 柱状图、`LINE` 折线图与表格，用 `path` + `data_path` 映射原文；也可把第三条命令换成上一步生成的 `/tmp/minimal-data-copy-map.json` 并指定新输出目录验证等价的 `layout_checked` 结果）。**有比较或趋势数据时须优先使用原生 `kind: "chart"`，不得用多个 `box` 矩形拼假柱图。**
 
-命令检查目录、语法、素材指纹及登记的来源链接。明确传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时还会核对源色板与无衬线／衬线体系一致性（前缀 `markdown-color` / `markdown-font`，退出码 `2`，除非逐 token 绑定 `extended` 及源行号证据；不传 `--source` 保持旧调用兼容）。`--out` 遇到已存在的 `.zip` 会拒绝覆盖（退出码 `2`，需先删除旧包或换新路径）。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。缺文件、链接无法对应或混入生产文件时返回具体错误。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
+命令检查目录、语法、素材指纹及登记的来源链接。明确传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时会核对原始 SHA-256 并检查源色板与无衬线体系一致性（报 `markdown-color` / `markdown-font`，退出码 `2`，除非逐 token 一对一绑定 `extended` 及源行号证据；无衬线门禁仅在源明确无衬线且无衬线声明时执行，省略 `--source` 保持旧调用兼容）。`--out` 遇到已存在的 `.zip` 会拒绝覆盖（退出码 `2`，需先删除旧包或换新路径）。通过后生成以 `design-pack/` 为唯一根目录的 ZIP。核对原 PPTX 或 PDF 时，在重放命令传入 `--source`。
+
+五类精准打包诊断均会给出精确 ID、字段路径、当前值与修正提示（均退出 `2`）：
+- **evidence 范围与跨页引用**：`evidence/<id>/region` 写出 box 并要求落在 `0–100` 源画布内；`evidence/<id>/catalog_refs/<index>` 写出引用 ID 与两个页码。
+- **recipe 关系不匹配**：`Incompatible element` 指出 recipe、pattern 和绑定层，并列出 `elements/<id>/relations`、实际关系与 `recipes/<id>/relation`。
+- **元素延展缺说明**：`Explain the extension on element` 指出 `elements/<id>/change` 及绑定层，要求补写具体调整。
+- **原生数据描边**：`Unknown stroke token` 定位 chart/table 图层与 `patterns/<id>/layers/<index>/stroke`（须从 `tokens/colors` 选 ID，线宽用 `weight` 绑定）。
+- **图片必需字段**：`Invalid fields` 定位图片图层与缺失或非法字段，要求补写 `position: [x, y]`（`0–100` 百分比）与 `fit: "cover" | "contain"`。
 
 ## 原文与可见文案对照
 
-在编译前与渲染后，将语义文稿及最终 HTML/PPTX 可见文案与用户原始 UTF-8 文案（`original.txt`）逐段核对：
+先从能编译成完整分镜的设计包（目录或 ZIP）与用户原始 UTF-8 文案（`original.txt`）自动生成 `copy-map.json` 草案，再用 `check_manuscript_copy.py` 核验：
 
 ```bash
+python ppt-design-system/scripts/build_copy_map.py manuscript.json \
+  --original original.txt --pack design-pack --out copy-map.json
 python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
   --original original.txt --copy-map copy-map.json --out copy-report.json
 python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
@@ -100,6 +112,8 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
   --approval copy-approval.json --out out/copy-report.json
 ```
+
+`build_copy_map.py` 要求传入新的 `--out` 路径（若文件已存在则退出 `2`），对相同输入逐字节确定性生成 `version: 1` 的 `copy-map.json`（成功退出 `0`，输入／编译／输出错误退出 `2`）。覆盖范围包括 `path`、`path + data_path` 与固定模板 `page + layers`（空白目标、图片路径、空数据与装饰下划线控制不入图），按 checker 相同的换行／Unicode 空白折叠、全半角与半角浊音规范化匹配连续子串：规范化长度较长的目标优先，同长度按编译后的页面、图层与数据遍历顺序取最早未占用完整出现（每个原文出现最多分给一个目标）；找不到完整匹配即标为 `"origin": "added"`，未匹配原文保留为互不重叠的未引用片段。遇到重复或歧义片段应人工复核修改 map——生成成功**不是**批准且不会产出批准文件，仍须交给 `check_manuscript_copy.py` 复验（零差异才可自动通过，新增或遗漏仍停留在 `draft` 等待披露与人工批准）。
 
 普通文案或产物核对命令不变；当独立复验由 `--inheritance-review` 制作或编辑流程生成的 `edits.json` 时，应同时传入同一份可选 `--inheritance-review` 文件，避免信任补丁自报 base：
 
