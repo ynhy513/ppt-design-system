@@ -96,7 +96,7 @@ python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack example
 - **recipe 关系不匹配**：`Incompatible element` 指出 recipe、pattern 和绑定层，并列出 `elements/<id>/relations`、实际关系与 `recipes/<id>/relation`。
 - **元素延展缺说明**：`Explain the extension on element` 指出 `elements/<id>/change` 及绑定层，要求补写具体调整。
 - **原生数据描边**：`Unknown stroke token` 定位 chart/table 图层与 `patterns/<id>/layers/<index>/stroke`（须从 `tokens/colors` 选 ID，线宽用 `weight` 绑定）。
-- **图片必需字段**：`Invalid fields` 定位图片图层与缺失或非法字段，要求补写 `position: [x, y]`（`0–100` 百分比）与 `fit: "cover" | "contain"`。
+- **图片必需字段**：`Invalid fields` 定位图片图层与缺失或非法字段，要求补写 `position: [x, y]`（`0–100` 百分比）与 `fit: "cover" | "contain" | "fill"`。
 
 ## 原文与可见文案对照
 
