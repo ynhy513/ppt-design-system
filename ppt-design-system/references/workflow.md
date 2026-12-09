@@ -183,23 +183,6 @@ python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
 - `storyboard.md` 供审阅页序、任务和布局，`replay.html` 用于静态排版复核。HTML 的溢出提示检查文字槽，成稿还需看遮挡、焦点和阅读顺序。
 - PPTX 支持原生文字、形状、直线箭头、单段三次 Bézier 自由曲线、图片及组件分组。自由曲线可在 PowerPoint 中调整形状尺寸与描边，移动单个节点时线条留在原位。本分支试验支持[小型原生表格及带数据的条形图、折线图](composition-fit.md#原生数据图层)，现有行列的数据编辑与导出沿用同一命令。保真度和字体在目标 Office 验收，打开文件、局部编辑、保存并重开是单独的检查。
 
-### HTML 视觉护栏
-
-`audit_replay.cjs`（以及 `make_deck.py --verify-html` 与 `serve_deck.py` 导出 PPTX/PDF）以前缀 `accent-area` 或 `text-contrast` 报告视觉护栏问题（失败退出 `2`），写明页、层、token、实测比例与阈值；不可判定与已豁免条目登记在 `checks[].visualSkips`：
-
-- **强调色面积（`accent-area`）**：按页累计 `alpha >= 0.5` 的 `box` 填充与 `table` 表头填充，纳入条件为颜色 token 名含独立 `accent`/`focus` 段、`color_roles.<token>` 为 `accent`/`focus`，或色值 HSL 满足 `S >= 0.40` 且 `0.20 <= L <= 0.85`（单个物理层计一次，重叠面分别计入，裁到画布范围，椭圆按 `π/4 × 宽 × 高`，不计图表数据编码）。普通页上限 `15%`，`cover`、`divider`、`section`（模式 ID 或 `role`）上限 `35%`，等于上限通过。
-- **文字对比度（`text-contrast`）**：取可见文字中心点结合绘制顺序向下合成纯色画布底与 `box` 填充。大字按设计 token（`>= 1.85 cqw`，或 `weight >= 600` 且 `>= 1.46 cqw`）阈值 `3.0:1`，小于 `1 cqw` 的单行 `folio`/`footer`/`caption`（按图层 ID 或 `slot` 独立名称段识别，最多 80 字符）阈值 `3.0:1`，其余阈值 `4.5:1`。遇到图片或非纯色背景阻挡时登记为无法判定——跳过**不等于**视觉通过。
-- **模板豁免（`visual_exemptions`）**：仅在 `make_deck.py`／`serve_deck.py` 传入 `--inheritance-review inherited-layout.json` 时启用（独立跑 `audit_replay.cjs` 可用 `--verified-inheritance` 读取其生成的同目录报告；编辑文件不提供豁免入口）。须在继承审阅文件顶层提供 `source_system_sha256` 与 `visual_exemptions` 数组（`page`、`check` 为 `"accent-area"` 或 `"text-contrast"`、`reason` 与可选顶层 `layer`），且仅当源/产出版式绑定、画布、图层与样式保持继承未扩展时生效（无理由、重复、无效页/层、扩展模式或过期哈希会被 `visual-exemption` 拒绝）。护栏覆盖可解释的版面问题，不宣称全面 WCAG 合规或整体视觉质量保证：
-  ```json
-  {
-    "source_system_sha256": "<64 hex>",
-    "visual_exemptions": [
-      {"page": "p01", "layer": "brand-panel", "check": "accent-area", "reason": "保留经审阅的源模板品牌色块。"},
-      {"page": "p02", "check": "text-contrast", "reason": "完整复用经过审阅的源模板构图。"}
-    ]
-  }
-  ```
-
 ### 在编辑页直接导出
 
 ```bash

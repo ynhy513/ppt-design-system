@@ -126,8 +126,7 @@ PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段
 - **精简 SKILL.md 与工程卫生**：`ppt-design-system/SKILL.md` 压至 900 词以内并保留四个入口，详细历史规则迁入中英双语 `references/`；`pytest` 写入开发依赖并准备好测试与文档 CI 配置（推分支后由远端自动检查验收）。
 - **Markdown 脚手架与源色板/字体门禁**：`extract_review.py scaffold DESIGN.md` 可抽取显式色值、字体清单与行号证据生成草案骨架（字号、字重、结构仍须补齐，草案不可直接交付）。传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时，`package_design.py` 校验源色板与无衬线体系一致性（`markdown-color` / `markdown-font`，除非逐 token 绑定 `extended` 及源行号证据；不传 `--source` 保持兼容）。[Markdown 脚手架与校验](ppt-design-system/references/markdown-design.md#脚手架与来源校验)
 - **三页原生数据样例**：新增 `examples/minimal-data-pack/`（配合外侧 `examples/minimal-data-manuscript.json`、`examples/minimal-data-original.txt`、`examples/minimal-data-copy-map.json` 与 `examples/minimal-data-source.md`），演示原生 `bar`（`BAR_CLUSTERED`）、`line`（`LINE`）与 `table` 及 `path` + `data_path` 映射；有比较或趋势数据时须优先使用原生 `kind: "chart"`，禁止多矩形拼假柱图。
-- **HTML 视觉护栏**：`audit_replay.cjs`（及 Make／编辑器复验）新增 `accent-area`（普通页 15%、`cover`/`divider`/`section` 35%，统计 `alpha >= 0.5` 的 `box` 与 `table` 表头填充，排除图表数据编码）与 `text-contrast`（大字及 `<1 cqw` 短元信息 3.0:1，其余 4.5:1），并支持在 `inherited-layout.json` 用 `visual_exemptions` 声明经核对的模板豁免。图片或非纯色底导致无法判定而写入 `visualSkips` 并不等于视觉通过，护栏亦不宣称全面 WCAG 合规或整体视觉质量保证。[HTML 视觉护栏](ppt-design-system/references/workflow.md#html-视觉护栏)
-- **脚本拦截与仍需人工复核 / 已知限制**：脚本现可拦截未披露或未批准的新增/改写/遗漏/模板遗留文字、未声明字体替换、Markdown 未声明色板或衬线混用、装饰容器描边塌缩与圆点变形、强调色超限、纯色背景低对比度、溢出碰撞及 schema 错误。**仍需人工复核与已知限制**：提取参考页预览仍依赖 LibreOffice 或 PowerPoint；数据条长度暂不按数值比例自动绘制；渐变暂不支持；图片底文字对比度（`visualSkips`）、位图烧录文字、Office 原生渲染、裁切与整体审美仍需人工审阅。
+- **脚本拦截与仍需人工复核 / 已知限制**：脚本现可拦截未披露或未批准的新增/改写/遗漏/模板遗留文字、未声明字体替换、Markdown 未声明色板或衬线混用、装饰容器描边塌缩与圆点变形、溢出碰撞及 schema 错误。**仍需人工复核与已知限制**：提取参考页预览仍依赖 LibreOffice 或 PowerPoint；数据条长度暂不按数值比例自动绘制；渐变暂不支持；位图烧录文字、Office 原生渲染、裁切与整体审美仍需人工审阅。
 
 ### 上一版：字体细节与碰撞修复闭环
 
