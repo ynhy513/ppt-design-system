@@ -31,12 +31,19 @@ Skill已内置[HTML排版规则](ppt-design-system/references/html-layout.md)：
 支持两种使用入口：
 
 1. **从仓库工作副本运行（适合直接跑自带样例）：**
-   克隆或下载仓库，准备 Python 3.11 并安装[运行依赖](ppt-design-system/references/workflow.md)，然后让 Agent 读取 [SKILL.md](ppt-design-system/SKILL.md)。设计包与稿件 schema 位于 `ppt-design-system/references/design-system.schema.json`、`ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`，最小可运行样例位于 `ppt-design-system/` 外层的 `examples/minimal-pack/`：
+   克隆或下载仓库，准备 Python 3.11 并安装[运行依赖](ppt-design-system/references/workflow.md)，然后让 Agent 读取 [SKILL.md](ppt-design-system/SKILL.md)。设计包与稿件 schema 位于 `ppt-design-system/references/design-system.schema.json`、`ppt-design-system/schemas/style-grammar.schema.json` 与 `ppt-design-system/schemas/manuscript.schema.json`，可运行样例位于 `ppt-design-system/` 外层的 `examples/minimal-pack/`（单页最小包）与 `examples/minimal-data-pack/`（三页原生 `bar` / `line` / `table` 数据包，附 `examples/minimal-data-source.md`）：
    ```bash
    python ppt-design-system/scripts/package_design.py examples/minimal-pack
    python ppt-design-system/scripts/make_deck.py examples/minimal-pack examples/minimal-manuscript.json \
      --original examples/minimal-original.txt --copy-map examples/minimal-copy-map.json \
      --verify-html --out ./minimal-build
+   python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+   python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json \
+     --original examples/minimal-data-original.txt --pack examples/minimal-data-pack \
+     --out /tmp/minimal-data-copy-map.json
+   python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+     --original examples/minimal-data-original.txt --copy-map examples/minimal-data-copy-map.json \
+     --verify-html --out ./minimal-data-build
    ```
 2. **仅复制 `ppt-design-system/` 到技能目录独立安装：**
    将整个 `ppt-design-system/` 文件夹复制到工具的技能目录（例如 `~/.agents/skills/ppt-design-system`）并调用 `$ppt-design-system`。命令中的 `ppt-design-system/` 替换为实际安装路径（`SKILL_DIR`）；各 schema 仍在 `SKILL_DIR` 内，而 `examples/` 位于仓库外层，未随技能目录复制。如需在独立安装目录下跑最小样例，请把仓库里的 `examples/` 一并复制到当前工作目录后执行：
@@ -120,7 +127,10 @@ PPTX 当前支持可编辑文字、图片、基础形状、直线箭头、单段
 - **Schema、最小样例与扫描骨架**：新增 `ppt-design-system/schemas/style-grammar.schema.json`、`ppt-design-system/schemas/manuscript.schema.json`、可直接校验的最小样例 `examples/minimal-pack/`（及配套文稿、原文与映射样例），以及从扫描生成设计包骨架的 `extract_review.py scaffold`。[扫描骨架与校验](ppt-design-system/references/workflow.md#自动生成素材清单和覆盖表)
 - **设计包格式放宽与装饰容器检查**：支持填充/描边 8 位 hex 透明度（`#RRGGBBAA`，不使用 `rgba()`）、`box` 图层 `"shape": "rect" | "ellipse"`（PPTX 导出原生椭圆）及 `tokens.type.*.size`（单位 cqw）下限降至 `0.6`（16:9 `13.333 in` 画布约 `5.76 pt`，仅限短元信息）。`audit_replay.cjs` 兜底拦截小于 1px 的塌缩描边（`[stroke_too_thin]`）、大圆角退化矩形（`[rounded_rect_deformed]`）及未声明椭圆的拉伸圆点（`[dot_stretched]`），同时放行显式 `ellipse`。[工具与边界](ppt-design-system/references/reproducibility.md#工具与边界)
 - **精简 SKILL.md 与工程卫生**：`ppt-design-system/SKILL.md` 压至 900 词以内并保留四个入口，详细历史规则迁入中英双语 `references/`；`pytest` 写入开发依赖并准备好测试与文档 CI 配置（推分支后由远端自动检查验收）。
-- **脚本拦截与仍需人工复核 / 已知限制**：脚本现可拦截未披露或未批准的新增/改写/遗漏/模板遗留文字、未声明字体替换、装饰容器描边塌缩与圆点变形、溢出碰撞及 schema 错误。**仍需人工复核与已知限制**：提取参考页预览仍依赖 LibreOffice 或 PowerPoint；数据条长度暂不按数值比例自动绘制；渐变暂不支持；位图烧录文字、Office 原生渲染、裁切与整体审美仍需人工审阅。
+- **Markdown 脚手架与源色板/字体门禁**：`extract_review.py scaffold DESIGN.md` 可抽取显式 hex 及可唯一追溯的 `var(--name)`／`{colors.name}` 色值、仅含 `font` 的字阶草案与 1 起算行号证据生成骨架（字号、字重、结构仍须人工补齐后再打包）。传入 `--source DESIGN.md` 且 `source.kind == "markdown"` 时，`package_design.py` 校验源色板与明确无衬线体系一致性（`markdown-color` / `markdown-font`，除非逐 token 一对一绑定 `extended` 及源行号证据；省略 `--source` 保持兼容）。[Markdown 脚手架与校验](ppt-design-system/references/markdown-design.md#脚手架与来源校验)
+- **自动生成 copy-map 与精准打包诊断**：新增 `build_copy_map.py`（支持目录与 ZIP），按最长规范化子串优先匹配 `path`、`path + data_path` 与固定 `page + layers` 并生成 `copy-map.json`（未匹配项标 `"origin": "added"`，不自动批准；仍须用 `check_manuscript_copy.py` 复验，零差异才可通过，新增或遗漏停留在 `draft`）。`package_design.py` 对 `evidence` 越界与跨页引用、`Incompatible element`、`extended` 缺 `change`、图表/表格非颜色 `stroke` 及图片缺 `position`/`fit` 五类错误直接给出具体 ID、路径与修正方法。[原文对照流程](ppt-design-system/references/workflow.md#原文与可见文案对照)
+- **三页原生数据样例**：新增 `examples/minimal-data-pack/`（配合外侧 `examples/minimal-data-manuscript.json`、`examples/minimal-data-original.txt`、`examples/minimal-data-copy-map.json` 与 `examples/minimal-data-source.md`），演示原生 `BAR_CLUSTERED` 柱状图、`LINE` 折线图与表格及 `path` + `data_path` 映射；有比较或趋势数据时须优先使用原生 `kind: "chart"`，禁止多矩形拼假柱图。
+- **脚本拦截与仍需人工复核 / 已知限制**：脚本现可拦截未披露或未批准的新增/改写/遗漏/模板遗留文字、未声明字体替换、Markdown 未声明色板或衬线混用、装饰容器描边塌缩与圆点变形、溢出碰撞及 schema 错误。**仍需人工复核与已知限制**：提取参考页预览仍依赖 LibreOffice 或 PowerPoint；数据条长度暂不按数值比例自动绘制；渐变暂不支持；位图烧录文字、Office 原生渲染、裁切与整体审美仍需人工审阅。
 
 ### 上一版：字体细节与碰撞修复闭环
 

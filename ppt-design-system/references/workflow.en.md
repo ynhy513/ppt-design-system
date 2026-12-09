@@ -22,13 +22,14 @@ For references defined by flat-color fields, run `python ppt-design-system/scrip
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
 python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
+python ppt-design-system/scripts/extract_review.py scaffold DESIGN.md --out /tmp/design-draft
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
 
-`scaffold` reads `element-catalog.json` and `assets/assets-manifest.json` from an existing scan directory, verifies source SHA, and emits `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` listing unresolved fields (`family`, `evidence`, `tokens`, `patterns`, `elements`, `recipes`). It reuses only scan facts without inferring layouts or recipes, and exits with code `2` if the scan is missing, mismatched, or the output directory already exists.
+`scaffold` accepts either an existing scan directory (`element-catalog.json` + `assets/assets-manifest.json`) or a UTF-8 `.md`/`.markdown` specification (`DESIGN.md`), emitting `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` with real byte SHA-256 and unresolved fields (for Markdown specs, it sets `source.kind="markdown"`, `pages=1`, extracts explicit hex/traceable `var(--name)`/`{colors.name}` tokens, a `tokens.type` draft containing only `font`, and 1-based `evidence.*.lines` / `finding`; layout values, rules, and recipes still require manual completion—drafts are not deliverable, see [Markdown input guidance](markdown-design.en.md)). It never infers layouts or recipes, and exits with code `2` if the input is missing, mismatched, or the output directory already exists.
 
 Both stages write `asset-inventory.md`, `component-coverage.md` and `component-coverage.json`. Use a new output directory for each run. Scanning also writes `element-catalog.json` and `assets/assets-manifest.json` for selecting original assets and regions. PPTX scanning retains embedded pictures in the visible slide object tree, occurrences, package addresses and crops. PDF extraction follows drawing occurrences, deduplicates originals by fingerprint and records regions, filters, decoding and mask dependencies. A screenshot initially supplies whole-image pixel evidence; crops and reconstructions can be recorded later. Master-only objects, linked resources, PDF vector drawings and layers within screenshots need separate source review.
 
@@ -77,17 +78,33 @@ The source pack contains `STYLE.md`, `design-system.json`, `element-catalog.json
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
 python ppt-design-system/scripts/package_design.py examples/minimal-pack
+python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json \
+  --original examples/minimal-data-original.txt --pack examples/minimal-data-pack \
+  --out /tmp/minimal-data-copy-map.json
+python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+  --original examples/minimal-data-original.txt --copy-map examples/minimal-data-copy-map.json \
+  --verify-html --out /tmp/minimal-data
 ```
 
-Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a minimal valid pack and runnable example.
+Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a single-slide pack, and `examples/minimal-data-pack/` (with `examples/minimal-data-manuscript.json`, `examples/minimal-data-original.txt`, `examples/minimal-data-copy-map.json`, and `examples/minimal-data-source.md`) for a 3-page native `BAR_CLUSTERED` bar chart, `LINE` chart, and table pack mapped via `path` + `data_path` (you can swap in `/tmp/minimal-data-copy-map.json` from `build_copy_map.py` with a fresh `--out` directory to verify the same `layout_checked` result). When slides present comparisons or trends, use native `kind: "chart"` rather than faking bar/line charts with multiple `box` rectangles.
 
-The command checks structure, syntax, asset fingerprints and declared source links. `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+The command checks structure, syntax, asset fingerprints and declared source links. When `--source DESIGN.md` is supplied and `source.kind == "markdown"`, it verifies original SHA-256 and enforces source palette and sans-serif alignment (`markdown-color` / `markdown-font`, exit `2` unless bound `1:1` per token via `extended` + source-line `evidence`; sans-serif checking applies only when the source clearly declares sans-serif without a serif declaration, and legacy calls without `--source` remain compatible). `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+
+Common validation errors name the exact object/layer ID, field path, current value, and fix (all exit `2`):
+- **Evidence bounds & cross-page refs:** `evidence/<id>/region` reports the box and requires `0–100` source canvas bounds; `evidence/<id>/catalog_refs/<index>` names the ref ID and both page numbers.
+- **Recipe relation mismatch:** `Incompatible element` names the recipe, pattern, layer, `elements/<id>/relations`, actual relation, and `recipes/<id>/relation`.
+- **Extended element explanation:** `Explain the extension on element` names `elements/<id>/change` and bound layers when `change` is missing or blank.
+- **Native data stroke:** `Unknown stroke token` locates the chart/table layer and `patterns/<id>/layers/<index>/stroke` (select a `tokens/colors` ID; bind line width via `weight`).
+- **Required image fields:** `Invalid fields` locates the image layer and missing/invalid `position: [x, y]` (`0–100`%) or `fit: "cover" | "contain"`.
 
 ## Copy fidelity check
 
-Compare normalized semantic manuscripts and rendered HTML/PPTX text against the user's raw UTF-8 source copy (`original.txt`) before and after rendering:
+First generate a draft `copy-map.json` automatically from a compilable pack (directory or ZIP) and raw UTF-8 `original.txt`, then verify with `check_manuscript_copy.py`:
 
 ```bash
+python ppt-design-system/scripts/build_copy_map.py manuscript.json \
+  --original original.txt --pack design-pack --out copy-map.json
 python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
   --original original.txt --copy-map copy-map.json --out copy-report.json
 python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
@@ -95,6 +112,8 @@ python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack
   --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
   --approval copy-approval.json --out out/copy-report.json
 ```
+
+`build_copy_map.py` requires a new `--out` path (exits `2` if the file already exists) and writes `version: 1` `copy-map.json` deterministically (`0` on success, `2` on input/compile/output errors). It covers `path`, `path + data_path`, and fixed template `page + layers` (omitting blank targets, image paths, empty data, and underline controls), folding newlines/Unicode whitespace and normalizing full/half-width and half-width voiced kana. Longest normalized targets match first (ties follow compiled page/layer/data order), claiming the earliest unused contiguous substring once; unmatched targets become `"origin": "added"`, and unmatched source runs stay as unreferenced non-overlapping fragments. Review repeated or ambiguous spans manually—generating the map is **not** user approval and never writes an approval file; run `check_manuscript_copy.py` so zero-diff copy passes while any added/omitted diffs stay `draft` for disclosure and explicit approval.
 
 When independently checking an `--edits` file generated from a `--inheritance-review` Make or editor run, pass the same optional `--inheritance-review` file so the checker does not trust a self-reported base in the patch (ordinary copy/artifact checks omit both):
 
