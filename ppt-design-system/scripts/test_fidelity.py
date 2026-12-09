@@ -213,7 +213,8 @@ def test_designers_decoration_examples_in_browser_and_pptx(design_system, tmp_pa
     tokens["colors"]["edge"] = "#0088FF8C"
     tokens["radii"]["orb"] = 20
     tokens["strokes"].update(accent=2, thin=.4)
-    tokens["type"]["body"]["size"] = .6
+    # A generic family keeps this decoration fixture independent of installed fonts.
+    tokens["type"]["body"].update(font="sans-serif", size=.6)
     for token in ("colors.cyan", "colors.edge", "radii.orb", "strokes.accent", "strokes.thin"):
         rules[token] = "main-rule"
     arrow = {"kind": "line", "id": "first-to-second", "points": [[16, 50], [46, 50]],
@@ -230,16 +231,17 @@ def test_designers_decoration_examples_in_browser_and_pptx(design_system, tmp_pa
     page = {"id": "p04", "pattern": "editorial", "focus": "title", "slots": {"title": "Folio"}}
     file = tmp_path / "replay.html"
 
-    def audit(tweak=lambda text: text):
+    def audit(expected_code, tweak=lambda text: text):
         check_system(system)
         draw, asset, _ = make_renderer(system, None, set())
         file.write_text(tweak(render(system, [page], draw, asset)), encoding="utf-8")
         result = subprocess.run([browser, str(HERE / "audit_replay.cjs"), str(file)], capture_output=True, text=True)
-        return result.returncode, json.loads(result.stdout)
+        assert result.returncode == expected_code, f"Audit stdout:\n{result.stdout}\nAudit stderr:\n{result.stderr}"
+        return json.loads(result.stdout)
 
-    code, report = audit()
+    report = audit(2)
     issues = " ".join(issue for check in report["checks"] for issue in check["issues"])
-    assert code == 2 and "[rounded_rect_deformed]" in issues and "[dot_stretched]" in issues
+    assert "[rounded_rect_deformed]" in issues and "[dot_stretched]" in issues, issues
     output = tmp_path / "deck.pptx"
     with pytest.raises(ValueError, match=r"\[rounded_rect_deformed\].*orb/ring-1"):
         write_pptx(system, [page], {}, None, output)
@@ -248,17 +250,17 @@ def test_designers_decoration_examples_in_browser_and_pptx(design_system, tmp_pa
         write_pptx(system, [page], {}, None, output)
     dot["shape"] = "ellipse"
 
-    code, report = audit(lambda text: text.replace(
+    report = audit(2, lambda text: text.replace(
         'data-layer="first-to-second" aria-hidden=',
         'data-layer="first-to-second" viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden=',
     ).replace('vector-effect="non-scaling-stroke"', ""))
-    assert code == 2 and any("[stroke_too_thin] p04/rail/first-to-second" in issue
-                             for check in report["checks"] for issue in check["issues"])
+    assert any("[stroke_too_thin] p04/rail/first-to-second" in issue
+               for check in report["checks"] for issue in check["issues"]), report
     arrow["weight"] = "thin"
     with pytest.raises(ValueError, match=r"\[stroke_too_thin\].*rail/first-to-second"):
         write_pptx(system, [page], {}, None, output)
     arrow["weight"] = "accent"
-    assert audit()[0] == 0
+    audit(0)
     write_pptx(system, [page], {}, None, output)
     deck = Presentation(output)
     title, rail, orb, dots, flat = deck.slides[0].shapes
