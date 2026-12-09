@@ -105,9 +105,9 @@ python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack example
 ```bash
 python ppt-design-system/scripts/build_copy_map.py manuscript.json \
   --original original.txt --pack design-pack --out copy-map.json
-python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack \
   --original original.txt --copy-map copy-map.json --out copy-report.json
-python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack \
   --original original.txt --copy-map copy-map.json \
   --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
   --approval copy-approval.json --out out/copy-report.json
