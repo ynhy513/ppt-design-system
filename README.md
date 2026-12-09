@@ -14,7 +14,7 @@ This is a skill for coding agents with local file and shell access. The agent re
 
 [HTML layout rules](ppt-design-system/references/html-layout.en.md) ship with the Skill: fixed slide proportions, responsive editor/gallery layout, media sizing and offline edit/save checks. No separate Modern Web Guidance installation is required; the documented rendering/export dependencies still apply.
 
-Final batch drafts can run `--verify-html`: Make records `draft`, `layout_checked` or `rejected` and retains failed browser reports. Reviewed type/geometry and required visual-family bindings are checked through the existing inheritance workflow; a technical pass still needs visual and requested native-format review.
+Final batch drafts can run `--verify-html` together with `--original`, `--copy-map`, and optional `--approval` (required when copy differences exist): Make records `layout_checked` only when both browser audit and copy-fidelity checks pass, capping unverified or unapproved runs at `draft` and retaining failed `rejected` reports. Reviewed type/geometry, declared `font_substitution`, motif stroke/shape checks, and required visual-family bindings run through the shared workflow; a technical pass still needs visual and requested native-format review.
 
 ## How it works
 
@@ -28,9 +28,28 @@ Final batch drafts can run `--verify-html`: Make records `draft`, `layout_checke
 
 ## Quick start
 
-1. Clone or download the repository into your agent's workspace.
-2. Set up Python 3.11 and the [runtime dependencies](ppt-design-system/references/workflow.en.md).
-3. Ask the agent to read [SKILL.md](ppt-design-system/SKILL.md). If your tool supports installed skills, copy the entire `ppt-design-system/` folder into its skills directory and invoke `$ppt-design-system`.
+Two ways to run:
+
+1. **From a repository checkout (recommended for running bundled examples):**
+   Clone or download the repository, set up Python 3.11 and the [runtime dependencies](ppt-design-system/references/workflow.en.md), and ask the agent to read [SKILL.md](ppt-design-system/SKILL.md). Schemas live at `ppt-design-system/references/design-system.schema.json`, `ppt-design-system/schemas/style-grammar.schema.json`, and `ppt-design-system/schemas/manuscript.schema.json`; runnable examples live outside `ppt-design-system/` at `examples/minimal-pack/` (single-slide pack) and `examples/minimal-data-pack/` (3-page native `bar` / `line` / `table` pack with `examples/minimal-data-source.md`):
+   ```bash
+   python ppt-design-system/scripts/package_design.py examples/minimal-pack
+   python ppt-design-system/scripts/make_deck.py examples/minimal-pack examples/minimal-manuscript.json \
+     --original examples/minimal-original.txt --copy-map examples/minimal-copy-map.json \
+     --verify-html --out ./minimal-build
+   python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+   python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json \
+     --original examples/minimal-data-original.txt --pack examples/minimal-data-pack \
+     --out /tmp/minimal-data-copy-map.json
+   python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+     --original examples/minimal-data-original.txt --copy-map examples/minimal-data-copy-map.json \
+     --verify-html --out ./minimal-data-build
+   ```
+2. **From an installed skill directory (`ppt-design-system/` copied alone):**
+   Copy the entire `ppt-design-system/` folder into your tool's skills directory (for example `~/.agents/skills/ppt-design-system`) and invoke `$ppt-design-system`. Replace `ppt-design-system/` in commands with your installed skill path (`SKILL_DIR`); the pack schemas stay inside `SKILL_DIR`, while `examples/` is at the repository root outside `ppt-design-system/`. Copy `examples/` into your project workspace if you want to run the minimal sample from an installed skill:
+   ```bash
+   python /path/to/skills/ppt-design-system/scripts/package_design.py ./examples/minimal-pack
+   ```
 
 With a reference:
 
@@ -99,6 +118,18 @@ The local correction also checks reviewed raster-logo/footer regions and actual 
 These are bounded historical examples, not claims that every reference or model behaves identically. Templates, private inputs, generated decks and test output are not bundled with this documentation.
 
 ## Latest update
+
+- **Copy fidelity gate:** Added `check_manuscript_copy.py` and `--original` / `--copy-map` / `--approval` flags on `make_deck.py` to compare normalized copy and rendered HTML/PPTX text against the user's raw UTF-8 text. Added copy or template text must be disclosed with `"origin": "added"` and approved via `copy-approval.json` (checked against effective inputs, content, and diff digests: material edits fail to match until newly approved, while unchanged runs or edits reverted to the approved state with matching bindings can re-match the prior approval); missing copy comparison or unapproved changes cap delivery at `draft`. Explicit `""` empty slots skip HTML, audit, and PPTX rendering cleanly without empty boxes. [Copy check workflow](ppt-design-system/references/workflow.en.md#copy-fidelity-check)
+- **Declarative font substitution:** `inherited-layout.json` now supports `font_substitution` (`to` + `reason`) so reviewed fallback fonts are verified in both HTML and PPTX without editing the frozen source pack or skipping overflow/geometry checks. [Inheritance review](ppt-design-system/references/page-composition.en.md#check-inherited-titles-and-emphasis-layers)
+- **Schemas, minimal example, and scan skeleton:** Added `ppt-design-system/schemas/style-grammar.schema.json`, `ppt-design-system/schemas/manuscript.schema.json`, runnable `examples/minimal-pack/` (with sample manuscript, raw copy, and copy map), and `extract_review.py scaffold` to generate draft skeletons from scan outputs. [Packaging and scaffold](ppt-design-system/references/workflow.en.md#automatic-asset-inventory-and-component-coverage)
+- **Format relaxations and motif checks:** Pack tokens now support `#RRGGBBAA` alpha on fill/stroke (hex only, no `rgba()`), `"shape": "rect" | "ellipse"` on `box` layers (`OVAL` in PPTX), and `tokens.type.*.size` (in cqw) down to `0.6` (`≈ 5.76 pt` on `16:9` `13.333 in` canvas, for short metadata only). `audit_replay.cjs` now catches `<1px` motif strokes (`[stroke_too_thin]`), collapsed rounded-rect circles (`[rounded_rect_deformed]`), and stretched un-typed dots (`[dot_stretched]`) while permitting explicit `ellipse` shapes. [Tools and limits](ppt-design-system/references/reproducibility.en.md#tools-and-limits)
+- **Concise Skill & CI setup:** Rewrote `ppt-design-system/SKILL.md` under 900 words across all four routes (`Style selection`, `Extract`, `Reuse`, `Make`), moved detailed rules into bilingual `references/` guides, added `pytest` to dev dependencies, and prepared GitHub test + docs check workflows (remote CI runs once the branch is pushed).
+- **Markdown scaffold & source palette/font gate:** `extract_review.py scaffold DESIGN.md` extracts explicit hex or uniquely traceable `var(--name)`/`{colors.name}` colors, `font`-only type drafts, and 1-based line evidence into draft skeletons (requiring manual completion before packaging). `package_design.py --source DESIGN.md` (`source.kind == "markdown"`) enforces declared colors and sans-serif alignment (`markdown-color` / `markdown-font`, unless bound `1:1` per token via `extended` + source-line evidence; legacy calls without `--source` stay compatible). [Markdown scaffold guide](ppt-design-system/references/markdown-design.en.md#scaffold-and-source-verification)
+- **Automatic copy-map & precise packaging diagnostics:** Added `build_copy_map.py` (accepting compilable directories or ZIPs) to generate `copy-map.json` across `path`, `path + data_path`, and `page + layers` using deterministic longest-first substring matching (marking unmatched items `"origin": "added"` without generating approval; zero-diff maps pass `check_manuscript_copy.py` while diffs stay `draft`). `package_design.py` now reports exact IDs, paths, and expected inputs for five common errors (`evidence` bounds/cross-page refs, `Incompatible element`, missing `extended` `change`, non-color `chart`/`table` `stroke`, and missing `image` `position`/`fit`). [Copy check workflow](ppt-design-system/references/workflow.en.md#copy-fidelity-check)
+- **3-page native data sample:** Added `examples/minimal-data-pack/` (with outer `examples/minimal-data-manuscript.json`, `examples/minimal-data-original.txt`, `examples/minimal-data-copy-map.json`, and `examples/minimal-data-source.md`) covering native `BAR_CLUSTERED` bar charts, marked native `LINE_MARKERS` line charts, and tables mapped via `path` + `data_path`; comparisons and trends must use native `kind: "chart"` rather than fake `box` rectangles.
+- **Caught by scripts vs. manual review / Known limitations:** Scripts now intercept unapproved/undisclosed copy additions, rewrites, omissions, leftover template labels, undeclared font substitutions, unaligned Markdown colors/serif swaps, motif `<1px` strokes, un-typed circle deformation, overflow/collisions, and schema errors. **Still requires human review and known limitations:** reference page previews still rely on LibreOffice or PowerPoint; data bar lengths are not automatically scaled proportionally to numeric values; gradients are not yet supported; raster-baked text, Office native rendering, image crops, and overall aesthetics require manual review.
+
+### Earlier update: local fonts and collision repair
 
 - Corrected native text leading and inherited top/middle/bottom anchors; browser audits inspect the fonts that actually render. Explicitly registered local font assets can travel in offline HTML with their source/license evidence.
 - The editor, browser audit and PDF export share collision checks, including hidden pages and text entering chart frames. Grouped charts need space for every category/series label; invisible table ink/paper bindings are rejected.

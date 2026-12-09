@@ -5,7 +5,7 @@
 Run these commands from the repository root, or replace `ppt-design-system` with the installed Skill path. Use Python 3.11 in a separate virtual environment.
 
 ```bash
-python -m pip install python-pptx Pillow jsonschema pdfplumber
+python -m pip install python-pptx Pillow jsonschema pdfplumber pytest
 python ppt-design-system/scripts/style_catalog.py reference.pptx --out element-catalog.json
 ```
 
@@ -13,7 +13,7 @@ Scanning records the source fingerprint, object positions, layers, styles and me
 
 For blank PPTX placeholders, inspect `placeholder-type` tokens. They distinguish first-level type-size, family, weight, italic and alignment candidates from the matching layout and master text styles. Visible text properties remain in `type`. These candidates are not a complete PowerPoint style calculation; check actual rendering, available fonts and leading when placing text.
 
-Optional browser checks require Node.js, Playwright and Chromium. Install Playwright in the repository root and run `npx playwright install chromium`, then `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html`. Existing installations can be selected with `REPLAY_PLAYWRIGHT_PACKAGE` and `REPLAY_CHROMIUM`.
+Optional browser checks require Node.js, Playwright and Chromium. Install Playwright in the repository root and run `npx playwright install chromium`, then `node ppt-design-system/scripts/audit_replay.cjs /path/to/replay.html`. When the skill or repository directory is read-only, install Playwright into an external directory (`npm install --prefix /path/to/pw-env playwright && npx --prefix /path/to/pw-env playwright install chromium`) and set `REPLAY_PLAYWRIGHT_PACKAGE=/path/to/pw-env/node_modules/playwright` (plus `REPLAY_CHROMIUM` for an existing browser binary). Existing installations can be selected with the same two environment variables.
 
 For references defined by flat-color fields, run `python ppt-design-system/scripts/check_color_fields.py color-review.json --out color-report.json` on actual slide screenshots and reviewed bounds. See [color roles and review format](color-language.en.md). This optional check changes neither the pack nor Make commands. Without reviewed regions, do not claim automatic color-area acceptance.
 
@@ -21,11 +21,17 @@ For references defined by flat-color fields, run `python ppt-design-system/scrip
 
 ```bash
 python ppt-design-system/scripts/extract_review.py scan reference.pptx --out extract-scan
+python ppt-design-system/scripts/extract_review.py scaffold extract-scan --out draft-pack
+python ppt-design-system/scripts/extract_review.py scaffold DESIGN.md --out /tmp/design-draft
 python ppt-design-system/scripts/extract_review.py scan reference.pdf --image-context image-context.json --out extract-with-context
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack baseline.zip --out baseline-review
 python ppt-design-system/scripts/extract_review.py assess extract-scan --pack completed.zip \
   --baseline baseline.zip --review decisions.json --out completed-review
 ```
+
+`scaffold` accepts either an existing scan directory (`element-catalog.json` + `assets/assets-manifest.json`) or a UTF-8 `.md`/`.markdown` specification (`DESIGN.md`), emitting `design-system.draft.json`, `style-grammar.draft.json`, and `scaffold-report.json` with real byte SHA-256 and unresolved fields (`status: "draft"`—never deliverable directly). It never infers semantic grammar or recipes (`style-grammar.draft.json` stays an empty skeleton), and exits with code `2` if the input is missing, mismatched, or the output directory already exists:
+- **For PPTX/PDF scans (same CLI, no new flags):** `scaffold` copies `element-catalog.json`, `assets/assets-manifest.json`, and up to `15` unique web-renderable embedded originals (`PNG`, `JPG`/`JPEG`, `WebP`, `SVG`, each `<= 8 MiB` / `8,388,608` bytes; skipping `TIFF`, `EMF`, undecodable `BIN`, and masked PDF streams requiring PDF context) into `assets/` and `fixed_assets` (`asset-<first 24 hex chars of SHA-256>` as default ID/token, verified by original hash and object provenance so token names can be changed). Selection prioritizes page 1's largest boxed eligible image first, then distinct page count descending, cropped visible area descending, and asset ID ascending (without claiming semantic brand recognition); `scaffold-report.json` (`asset_selection`: `eligible_count`, `max_assets`, `max_asset_bytes`, `selected`, `skipped`) records reasons for selected and skipped assets. It also populates `1` cover (page 1) plus up to `3` representative content pages (by selected-image count desc, visible object count desc, page asc; ordered by source page) with normalized `image` boxes (`fit`, `position`, clipped to canvas, preserving order and expressible rotation; `representative_pages` records source objects/boxes/limits) and up to `6` top-area text layers (`slot-<source object ID>`, without copying source prose). **Keep core brand visuals rather than zeroing `fixed_assets`**: subtract unwanted extras, bind semantic slots and provenance, and complete `style-grammar.json` (drafts reduce coordinate work only; they do not guarantee automatic visual parity).
+- **For Markdown specs (`DESIGN.md`):** sets `source.kind="markdown"`, `pages=1`, extracts explicit hex/traceable `var(--name)`/`{colors.name}` tokens, a `tokens.type` draft containing only `font`, and 1-based `evidence.*.lines` / `finding`; layout values, rules, and recipes require manual completion (see [Markdown input guidance](markdown-design.en.md)).
 
 Both stages write `asset-inventory.md`, `component-coverage.md` and `component-coverage.json`. Use a new output directory for each run. Scanning also writes `element-catalog.json` and `assets/assets-manifest.json` for selecting original assets and regions. PPTX scanning retains embedded pictures in the visible slide object tree, occurrences, package addresses and crops. PDF extraction follows drawing occurrences, deduplicates originals by fingerprint and records regions, filters, decoding and mask dependencies. A screenshot initially supplies whole-image pixel evidence; crops and reconstructions can be recorded later. Master-only objects, linked resources, PDF vector drawings and layers within screenshots need separate source review.
 
@@ -73,42 +79,135 @@ The source pack contains `STYLE.md`, `design-system.json`, `element-catalog.json
 ```bash
 python ppt-design-system/scripts/package_design.py ./design-pack --out ./design-pack.zip
 python ppt-design-system/scripts/package_design.py ./design-pack.zip
+python ppt-design-system/scripts/package_design.py examples/minimal-pack
+python ppt-design-system/scripts/package_design.py examples/minimal-data-pack --source examples/minimal-data-source.md
+python ppt-design-system/scripts/build_copy_map.py examples/minimal-data-manuscript.json \
+  --original examples/minimal-data-original.txt --pack examples/minimal-data-pack \
+  --out /tmp/minimal-data-copy-map.json
+python ppt-design-system/scripts/make_deck.py examples/minimal-data-pack examples/minimal-data-manuscript.json \
+  --original examples/minimal-data-original.txt --copy-map examples/minimal-data-copy-map.json \
+  --verify-html --out /tmp/minimal-data
 ```
 
-The command checks structure, syntax, asset fingerprints and declared source links. A valid ZIP has `design-pack/` as its only root. Missing files, unresolved links or mixed-in production files produce specific errors. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+Structural validation enforces `ppt-design-system/schemas/style-grammar.schema.json` and `ppt-design-system/schemas/manuscript.schema.json` alongside `references/design-system.schema.json`. Inspect `examples/minimal-pack/` (with `examples/minimal-manuscript.json`, `examples/minimal-original.txt`, and `examples/minimal-copy-map.json`) for a single-slide pack, and `examples/minimal-data-pack/` (with `examples/minimal-data-manuscript.json`, `examples/minimal-data-original.txt`, `examples/minimal-data-copy-map.json`, and `examples/minimal-data-source.md`) for a 3-page native `BAR_CLUSTERED` bar chart, marked native `LINE_MARKERS` line chart, and table pack mapped via `path` + `data_path` (you can swap in `/tmp/minimal-data-copy-map.json` from `build_copy_map.py` with a fresh `--out` directory to verify the same `layout_checked` result). When slides present comparisons or trends, use native `kind: "chart"` rather than faking bar/line charts with multiple `box` rectangles.
+
+The command checks structure, syntax, asset fingerprints and declared source links. When `source` is PPTX/PDF and the source catalog/manifest records at least `3` distinct web-renderable embedded originals (counted across the full source scan by Web format, SHA-256 dedup, and ranking rules—not only the `<= 15`/`<= 8 MiB` draft subset), `package_design.py` rejects directory or ZIP packs (`exit 2` before writing ZIP) if no complete `pattern` (including referenced `motif`s) renders a corresponding source `fixed_asset` via an `image` layer (`Source artwork reuse required`, reporting eligible count, reason, `Top source assets` up to 5 with objects/page counts, `scaffold` command hint, and waiver field; defining tokens, declaring `required_fixed_assets`, or using unsourced images alone does not pass). To intentionally discard all source imagery, set a concrete non-placeholder top-level `"source_asset_waiver": "<reason>"` in `design-system.json` (trimmed string; punctuation-only, filename-only, or `TODO` placeholders fail, and relevance still requires manual review; `STYLE.md` prose alone is not an exemption entry). Packs with `< 3` eligible originals or non-PPTX/PDF sources keep existing behavior. When `--source DESIGN.md` is supplied and `source.kind == "markdown"`, it verifies original SHA-256 and enforces source palette and sans-serif alignment (`markdown-color` / `markdown-font`, exit `2` unless bound `1:1` per token via `extended` + source-line `evidence`; sans-serif checking applies only when the source clearly declares sans-serif without a serif declaration, and legacy calls without `--source` remain compatible). `--out` refuses to overwrite an existing `.zip` file (exit code `2`; remove the old file or write to a new path). A valid ZIP has `design-pack/` as its only root. Supply `--source` separately to replay when checking against the original PPTX or PDF.
+
+Common validation errors name the exact object/layer ID, field path, current value, and fix (all exit `2`):
+- **Evidence bounds & cross-page refs:** `evidence/<id>/region` reports the box and requires `0–100` source canvas bounds; `evidence/<id>/catalog_refs/<index>` names the ref ID and both page numbers.
+- **Recipe relation mismatch:** `Incompatible element` names the recipe, pattern, layer, `elements/<id>/relations`, actual relation, and `recipes/<id>/relation`.
+- **Extended element explanation:** `Explain the extension on element` names `elements/<id>/change` and bound layers when `change` is missing or blank.
+- **Native data stroke:** `Unknown stroke token` locates the chart/table layer and `patterns/<id>/layers/<index>/stroke` (select a `tokens/colors` ID; bind line width via `weight`).
+- **Required image fields:** `Invalid fields` locates the image layer and missing/invalid `position: [x, y]` (`0–100`%) or `fit: "cover" | "contain" | "fill"`.
+
+## Copy fidelity check
+
+First generate a draft `copy-map.json` automatically from a compilable pack (directory or ZIP) and raw UTF-8 `original.txt`, then verify with `check_manuscript_copy.py`:
+
+```bash
+python ppt-design-system/scripts/build_copy_map.py manuscript.json \
+  --original original.txt --pack design-pack --out copy-map.json
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack \
+  --original original.txt --copy-map copy-map.json --out copy-report.json
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack \
+  --original original.txt --copy-map copy-map.json \
+  --html out/deck.html --html out/replay.html --pptx out/deck.pptx \
+  --approval copy-approval.json --out out/copy-report.json
+```
+
+`build_copy_map.py` requires a new `--out` path (exits `2` if the file already exists) and writes `version: 1` `copy-map.json` deterministically (`0` on success, `2` on input/compile/output errors). It covers `path`, `path + data_path`, and fixed template `page + layers` (omitting blank targets, image paths, empty data, and underline controls), folding newlines/Unicode whitespace and normalizing full/half-width and half-width voiced kana. Longest normalized targets match first (ties follow compiled page/layer/data order), claiming the earliest unused contiguous substring once; unmatched targets become `"origin": "added"`, and unmatched source runs stay as unreferenced non-overlapping fragments. Review repeated or ambiguous spans manually—generating the map is **not** user approval and never writes an approval file; run `check_manuscript_copy.py` so zero-diff copy passes while any added/omitted diffs stay `draft` for disclosure and explicit approval.
+
+When independently checking an `--edits` file generated from a `--inheritance-review` Make or editor run, pass the same optional `--inheritance-review` file so the checker does not trust a self-reported base in the patch (ordinary copy/artifact checks omit both):
+
+```bash
+python ppt-design-system/scripts/check_manuscript_copy.py manuscript.json --pack design-pack.zip \
+  --original original.txt --copy-map copy-map.json \
+  --edits edits.json --inheritance-review inherited-layout.json \
+  --html out/deck.html --pptx out/deck.pptx \
+  --approval copy-approval.json --out out/copy-report.json
+```
+
+For legacy-format `edits.json` patches created with `--inheritance-review` only (not ordinary runs or new-format edits), `check_manuscript_copy.py`, `make_deck.py`, and `serve_deck.py` accept optional `--legacy-review-sha256` alongside `--edits` and the same `--inheritance-review`. That SHA-256 must come from an independently preserved acceptance record, immutable archive, or trusted original copy of `inherited-layout.json`; a digest self-reported by the patch or computed on the spot from the unverified current file does not establish provenance, and missing or mismatched digests cannot be treated as verified. When valid, the tools verify the digest, run inheritance checks, rebuild the legacy base, and preserve original patch bytes and existing `copy-approval.json` bindings without generating an approval.
+
+Passing `--html` to `check_manuscript_copy.py` also invokes Node + Playwright/Chromium (using `--node`, `REPLAY_PLAYWRIGHT_PACKAGE`, and `REPLAY_CHROMIUM` as above).
+
+- `copy-map.json` (`version: 1`) splits `original.txt` into non-overlapping `fragments` covering every non-whitespace Unicode character (whitespace-only gaps before, between, or after fragments are allowed; overlaps and uncovered non-whitespace characters are rejected), and maps all visible copy targets—manuscript slots (`path` via RFC 6901 JSON Pointer) or fixed template layers (`page` + `layers`)—with `"origin": "source"` or `"added"` (empty slots `""`, image paths, and values that only control decorative underlines do not need mapping). For native `chart` and `table` slots (when non-empty), do **not** map the whole slot `path` as a single string target: decoded JSON leaves must be targeted individually using `path` + `data_path` (such as `/categories/0`, `/series/0/name`, `/series/0/values/0`, `/unit`, `/headers/0`, `/rows/0/0`). If `original.txt` contains notes, role labels, or layout instructions, unused non-whitespace text will fail fragment coverage or appear as `omitted` diffs awaiting approval—put only on-slide source copy in `original.txt` for zero-diff runs:
+  ```json
+  {
+    "version": 1,
+    "original_sha256": "<64-char sha256>",
+    "fragments": [
+      {"id": "title-1", "start": 0, "end": 2},
+      {"id": "cat-1", "start": 3, "end": 8}
+    ],
+    "targets": [
+      {"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["title-1"]},
+      {"path": "/chapters/0/fields/kicker", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/categories/0", "origin": "source", "fragments": ["cat-1"]},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/name", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/series/0/values/0", "origin": "added"},
+      {"path": "/chapters/1/fields/data", "data_path": "/unit", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/headers/0", "origin": "added"},
+      {"path": "/chapters/2/fields/table", "data_path": "/rows/0/0", "origin": "added"},
+      {"page": "p01", "layers": ["brand", "footer"], "origin": "added"}
+    ]
+  }
+  ```
+- Comparison normalizes only line breaks, whitespace, and full/half-width characters; omitted fragments, unmapped additions, rewrites, unmapped template labels, and rendered HTML/PPTX mismatches are flagged. Non-slide editor UI (such as toolbar counters) is excluded, while there is no configurable automatic slide-number layer: manual page numbers or `folio` values (such as `01`–`04`) placed in manuscript slots or fixed template layers are checked as visible copy regardless of field name or numeric format (map them as `"source"` if already in `original.txt`, or disclose as `"origin": "added"` with user approval); slide footer text is also checked.
+- `"origin": "added"` is disclosure only. Zero-diff manuscripts pass without an approval file; when disclosed additions or template labels exist, present them to the user and obtain an explicit `copy-approval.json` (approval checks effective inputs, content, and diff digests: material changes cap status at `draft` until newly approved, while unchanged exports or edits reverted to the approved state with matching bindings can match the existing approval):
+  ```json
+  {
+    "version": 1,
+    "decision": "approved",
+    "approved_by": "<actual approver>",
+    "approved_at": "<ISO 8601 timestamp with offset>",
+    "evidence": "<reference to user approval message>",
+    "inputs": {
+      "original_sha256": "<sha256>",
+      "manuscript_sha256": "<sha256>",
+      "copy_map_sha256": "<sha256>",
+      "edits_sha256": null
+    },
+    "diff_sha256": "<sha256>",
+    "approved_change_ids": ["<approved change id>"]
+  }
+  ```
+- Use `""` for intentionally empty slots: HTML, editor, audit, and PPTX skip the slot cleanly without creating empty boxes.
+- Standalone `check_manuscript_copy.py` returns `0` (`passed`), `1` (`draft`: missing comparison, unapproved diffs, or stale approval), or `2` (`rejected`: invalid inputs, hash/pointer error, or rendered mismatch). In `make_deck.py` and `serve_deck.py`, pass `--original`, `--copy-map`, and optional `--approval` (required only when copy differences exist; zero-diff copy still needs `--original` and `--copy-map` without an approval file). Reaching `layout_checked` requires both `--verify-html` and copy `passed`; missing comparison, unapproved diffs, or edits that materially change effective inputs, copy, or diffs cap status at `draft` until newly approved (unchanged exports or reverting to the approved state with matching bindings can still match the prior approval). Re-run `check_manuscript_copy.py` with `--edits` on exported files to finalize (when the edits came from a `--inheritance-review` run, pass that same `--inheritance-review` file too). Rasterized text inside bitmaps and Office-specific layout adjustments still require visual inspection.
 
 ## Produce and edit a complete deck
 
 For delivery from the editing page, use the [local editor](#direct-export-from-the-editor). These commands suit batch production and portable-file delivery.
 
 ```bash
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --verify-html --out ./first-draft
-python ppt-design-system/scripts/make_deck.py design-pack.zip confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py design-pack.zip manuscript.json \
   --assets ./content-assets --edits ./edits.json --verify-html --out ./edited-draft
 ```
 
 Input can be a validated directory or ZIP. The manuscript uses Reuse's semantic structure. Fixed assets come from the pack; replaceable assets come from `--assets`, or registered packed photos via `pack:filename`. `--source` rechecks the source and fixed assets. Initial matching gaps go into `compile-report.json`; complete them explicitly before rerunning.
 
-`--verify-html` uses Node/Playwright/Chromium and accepts `--node /path/to/node`. It retains `replay-audit.json` and marks `make-report.json` as `layout_checked` or `rejected`; omitting the flag produces an unverified `draft`. A rejection exits with code 2 while keeping the diagnostic output directory. Layout checking does not replace editor interaction, visual review or native export inspection.
+`--verify-html` uses Node/Playwright/Chromium and accepts `--node /path/to/node`. It retains `replay-audit.json` and marks `make-report.json` as `layout_checked` only when both `--verify-html` passes and copy verification passes (zero-diff copy still requires `--original` and `--copy-map` without needing an approval file; when copy differences exist, a valid user `copy-approval.json` bound to the current inputs and diff is required); omitting `--verify-html`, copy comparison, or required approval caps the result at `draft`. A rejection exits with code 2 while keeping the diagnostic output directory. Layout checking does not replace editor interaction, visual review or native export inspection.
 
 If the request began with only a style name/description, pass `--style-request original-request.txt --style-selection style-selection.json` to Make and `serve_deck.py`. This [reference preflight](style-preflight.en.md) checks research/selection evidence before production and writes `style-selection-report.json`. Delegated choice and generated backgrounds do not waive research. Concrete supplied references and explicitly approved reuse keep the existing commands.
 
-For reference-based reuse, pass `--inheritance-review inherited-layout.json` to production and local-editor commands. See the [review checklist](page-composition.en.md#check-inherited-titles-and-emphasis-layers).
+For reference-based reuse, pass `--inheritance-review inherited-layout.json` to production and local-editor commands (see the [review checklist](page-composition.en.md#check-inherited-titles-and-emphasis-layers); legacy-format inherited `--edits` patches additionally require `--legacy-review-sha256` from an independent original record as noted above).
 
 - `deck.html` is the offline presentation/editor. It starts with one slide per screen, navigation and full screen. Enable editing, then select a canvas layer or list entry. Drag/resize with the lower-right handle; enter exact geometry, slot text and replacement images in the sidebar. Component text edits independently; position/size changes apply to the group. Replacements support PNG, JPEG and WebP up to 6 MiB.
-- Edits can remain in the current browser. Save HTML includes them in an editable copy. Export edits produces `edits.json`, which can be reimported into the same deck or used by the command above to rebuild PPTX/static replay. Rebuild from the original pack and confirmed manuscript; these remain the editing baseline.
+- Edits can remain in the current browser. Save HTML includes them in an editable copy. Export edits produces `edits.json`, which can be reimported into the same deck or used by the command above to rebuild PPTX/static replay. Rebuild from the original pack and `manuscript.json` (with `original.txt`, `copy-map.json`, and any current `copy-approval.json`); these remain the editing baseline.
 - `storyboard.md` supports sequence/task/layout review; `replay.html` supports static layout checks. HTML overflow warnings check text slots; inspect occlusion, focus and reading order separately.
 - PPTX supports native text, shapes, straight arrows, single-segment cubic Bézier freeforms, pictures and groups. Curves allow size/stroke adjustment in PowerPoint; moving one node leaves the line in place. This branch experimentally supports [small native tables and data-linked bar/line charts](composition-fit.en.md#native-data-layers), using fixed-row/column data editing and the same export commands. Check fonts and fidelity in the target Office environment. Opening, editing, saving and reopening are separate checks.
 
 ### Direct export from the editor
 
 ```bash
-python ppt-design-system/scripts/serve_deck.py design-pack.zip confirmed-manuscript.json \
-  --assets ./content-assets --name "Presentation"
+python ppt-design-system/scripts/serve_deck.py design-pack.zip manuscript.json \
+  --assets ./content-assets --original original.txt --copy-map copy-map.json \
+  --name "Presentation"
 ```
 
-Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
+`--original`, `--copy-map`, and `--approval` (pass `--approval copy-approval.json` when disclosed copy differences exist) are optional flags that run the shared copy check during editor export: missing comparison, unapproved differences, or browser edits that materially change effective inputs, copy, or diffs cap exports at `draft` until newly approved (unchanged exports or edits reverted to the approved state with matching bindings can still match the prior approval; re-run `check_manuscript_copy.py` with `--edits` to finalize). Open the printed link. Export downloads the current editable PPTX or 16:9 PDF; Save HTML creates an offline editable copy. Geometry uses canvas percentages. Undo restores the last drag, resize, text/image edit, reset or import. Current UI labels are Chinese: `编辑` = Edit, `导出` = Export, `撤销` = Undo, `另存 HTML` = Save HTML.
 
 Exports use the edit state when clicked. PPTX uses native production; Chromium PDF puts one slide on each page. Install Node.js, Playwright and Chromium as above, or set `REPLAY_PLAYWRIGHT_PACKAGE`, `REPLAY_CHROMIUM` and `--node`. The editor runs while the server is active, by default at `http://127.0.0.1:8769/`. Saved single-file HTML edits offline; direct PPTX/PDF export uses the local server.
 

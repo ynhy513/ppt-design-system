@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "source_sha256": "d2d34d160bfebd306f002df2842b5abd598277a7176078581a01de41547378b1",
+  "source_kind": "markdown",
+  "pages": 1,
+  "objects": {
+    "p1-o1": {
+      "page": 1,
+      "object": 1,
+      "kind": "MARKDOWN_SPECIFICATION",
+      "tokens": [
+        "sans-headline"
+      ]
+    },
+    "p1-o2": {
+      "page": 1,
+      "object": 2,
+      "kind": "MARKDOWN_SPECIFICATION",
+      "tokens": [
+        "exhibit-role"
+      ]
+    }
+  },
+  "tokens": {
+    "sans-headline": {
+      "kind": "type",
+      "value": {
+        "font": "sans-serif",
+        "align": "left"
+      }
+    },
+    "exhibit-role": {
+      "kind": "component",
+      "value": {
+        "comparison": "bar",
+        "trend": "line",
+        "lookup": "table"
+      }
+    }
+  }
+}

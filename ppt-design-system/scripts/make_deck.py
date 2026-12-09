@@ -18,10 +18,11 @@ from zipfile import BadZipFile, ZipFile
 from jsonschema import ValidationError
 from PIL import Image
 
-from check_inherited_layout import verify_inherited_layout
+from check_inherited_layout import effective_fonts, font_usage, verify_inherited_layout
+from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy, valid_sha
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
-from design_replay import font_styles
+from design_replay import digest, font_styles, omittable_layer_slots
 from native_deck import write_pptx
 from data_layers import parse_data, config
 from check_style_selection import add_selection_arguments, production_preflight
@@ -65,6 +66,24 @@ def verify_html_delivery(stage, node="node"):
             "scope": "Static replay layout/font checks; editor interaction, visual identity and native Office remain separate."}
 
 
+def font_evidence(stage, pages, substitutions, pptx):
+    native = native_font_declarations(pptx, pages) if pptx else {}
+    audit_file = stage / "replay-audit.json"
+    checks = load(audit_file).get("checks", []) if audit_file.exists() else []
+    for entry in substitutions:
+        faces = native.get((entry["page"], tuple(entry["layers"])), {})
+        entry["pptx"] = {"status": "not_requested", "declarations": faces,
+                         "host_glyphs": "unverified"}
+        if pptx:
+            matches = all(entry[role] in faces.get(role, []) for role in ("latin", "east_asian"))
+            entry["pptx"]["status"] = "declared" if matches else "mismatch"
+        entry["html"] = [{"width": check["width"], "actual": font["actual"], **item}
+                         for check in checks for font in check.get("fonts", [])
+                         if font["page"] == entry["page"] and
+                         [name for name in (font.get("group"), font["layer"]) if name] == entry["layers"]
+                         for item in font.get("substitutions", []) if item["from"] == entry["from"]]
+
+
 def editor_model(system, plan, grammar, trace, manuscript):
     recipes = {row["chapter"]: grammar["recipes"][row["recipe"]] for row in trace["compiled"]}
     chapters = {chapter["id"]: chapter for chapter in manuscript["chapters"]}
@@ -96,8 +115,62 @@ def editor_model(system, plan, grammar, trace, manuscript):
         label = fields.get("title") or fields.get("headline") or chapter["intent"]
         title_slot = recipes[identifier]["fields"].get("title") or recipes[identifier]["fields"].get("headline")
         result["pages"][identifier] = {"title": label, "intent": chapter["intent"],
-                                       "titleSlot": title_slot, "layers": layers, "boxes": boxes, "slots": page["slots"]}
+                                       "titleSlot": title_slot, "layers": layers, "boxes": boxes, "slots": page["slots"],
+                                       "omittableLayers": omittable_layer_slots(system, page)}
     return result
+
+
+def production_editor_model(system, plan, grammar, trace, manuscript, manifest, review_path, legacy_review_sha=None):
+    model = editor_model(system, plan, grammar, trace, manuscript)
+    stock_photos = {photo["file"]: photo["sha256"] for photo in manifest.get("stock_photos", [])}
+    used_stock = {}
+    for page in model["pages"].values():
+        for layer in page["layers"]:
+            if layer["kind"] == "image" and (value := page["slots"][layer["slot"]]).startswith("pack:"):
+                file = value.removeprefix("pack:")
+                require(file in stock_photos, f"Image is not a registered stock photo: {file}")
+                used_stock[file] = stock_photos[file]
+    if used_stock:
+        model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
+    legacy_base = None
+    if legacy_review_sha is not None:
+        require(review_path, "--legacy-review-sha256 requires the original --inheritance-review")
+        require(valid_sha(legacy_review_sha), "Invalid --legacy-review-sha256: expected a SHA-256 digest")
+        require(digest(review_path) == legacy_review_sha,
+                "--inheritance-review does not match the independently recorded --legacy-review-sha256")
+    if review_path:
+        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
+        review = load(review_path)
+        if legacy_review_sha is not None:
+            require(digest(review_path) == legacy_review_sha, "Original inheritance review changed during verification")
+            # Recreate the 5493abc receipt: it recorded direct empty slots only.
+            receipt = deepcopy(model["inheritance"])
+            for name, result in receipt.items():
+                result.pop("empty_slots", None)
+                result.pop("empty_slot_reasons", None)
+                if name in review.get("extensions", {}):
+                    continue
+                for page in plan["pages"]:
+                    if page["pattern"] != name:
+                        continue
+                    empty = [layer["id"] for layer in system["patterns"][name]["layers"]
+                             if "slot" in layer and page["slots"].get(layer["slot"]) == ""]
+                    if empty:
+                        result.setdefault("empty_slots", {})[page["id"]] = empty
+            legacy_base = sha256(snapshot([model["base"], receipt]).encode()).hexdigest()
+        model["base"] = sha256(snapshot([model["base"], model["inheritance"], review]).encode()).hexdigest()
+    return model, legacy_base
+
+
+def model_for_edits(model, edits, legacy_base):
+    base = edits.get("base") if isinstance(edits, dict) else None
+    if legacy_base is not None:
+        require(base == legacy_base,
+                "Legacy edit base does not match the original design, manuscript, resources and inheritance review")
+        return {**model, "base": legacy_base}
+    require(base == model["base"], "Edit base does not match this deck; pass the same --inheritance-review used to "
+            "make it, if any. Old inherited edits also need independently recorded --legacy-review-sha256.")
+    return model
 
 
 def empty_edits(model):
@@ -136,10 +209,11 @@ def apply_edits(plan, model, edits, originals):
         fields = {entry["slot"]: entry for entry in spec["layers"]}
         for slot, value in patch.get("slots", {}).items():
             entry = fields.get(slot)
-            require(entry and entry["kind"] in {"text", "chart", "table"} and isinstance(value, str) and value.strip()
+            require(entry and entry["kind"] in {"text", "chart", "table"} and isinstance(value, str)
+                    and (value == "" or value.strip())
                     and len(value) <= entry["limit"] and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value),
                     f"Invalid text or character limit exceeded on {key}/{slot}")
-            if entry["kind"] in {"chart", "table"}:
+            if value and entry["kind"] in {"chart", "table"}:
                 parse_data(value, entry["kind"])
             page["slots"][slot] = value
             if underline := entry.get("underline"):
@@ -158,6 +232,30 @@ def apply_edits(plan, model, edits, originals):
                     f"Invalid layer position on {key}/{layer}")
             boxes.setdefault(key, {})[layer] = box
     return adjusted, boxes, images
+
+
+def effective_edit_record(model, adjusted, boxes):
+    """Bind approval to the validated effect, independent of JSON whitespace and key order."""
+    record = empty_edits(model)
+    for page in adjusted["pages"]:
+        identifier = page["id"]
+        before = model["pages"][identifier]
+        kinds = {layer["slot"]: layer["kind"] for layer in before["layers"]}
+        slots = {}
+        for name, after in page["slots"].items():
+            previous = before["slots"][name]
+            if previous == after:
+                continue
+            kind = kinds.get(name)
+            if kind in {"chart", "table"}:
+                after = parse_data(after, kind) if after else ""
+                previous = parse_data(previous, kind) if previous else ""
+            if after != previous:
+                slots[name] = after
+        moved = {name: box for name, box in boxes.get(identifier, {}).items() if box != before["boxes"][name]}
+        if slots or moved:
+            record["pages"][identifier] = {"slots": slots, "boxes": moved}
+    return record
 
 
 def editable_html(static_html, model, edits, export_token=None):
@@ -190,7 +288,7 @@ def storyboard_text(model, plan, trace):
     return "\n".join(lines)
 
 
-def make(args, stage, *, export_token=None):
+def make(args, stage, *, export_token=None, initial_edits=None):
     # Check an incomplete declared style-only request before opening a pack or rendering.
     selection_report = production_preflight(args)
     if args.pack.is_dir():
@@ -213,31 +311,37 @@ def make(args, stage, *, export_token=None):
     save_json(stage / "compile-report.json", trace)
     if plan is None:
         return False
-    stock_photos = {photo["file"]: photo["sha256"] for photo in load(pack / MANIFEST).get("stock_photos", [])}
-    model = editor_model(system, plan, grammar, trace, manuscript)
-    used_stock = {}
-    for page in model["pages"].values():
-        for layer in page["layers"]:
-            if layer["kind"] == "image" and (value := page["slots"][layer["slot"]]).startswith("pack:"):
-                file = value.removeprefix("pack:")
-                require(file in stock_photos, f"Image is not a registered stock photo: {file}")
-                used_stock[file] = stock_photos[file]
-    if used_stock:
-        model["base"] = sha256(snapshot([model["base"], used_stock]).encode()).hexdigest()
-    if review_path := getattr(args, "inheritance_review", None):
-        model["inheritance"] = verify_inherited_layout(review_path, system, plan["pages"])
-        model["base"] = sha256(snapshot([model["base"], model["inheritance"]]).encode()).hexdigest()
+    review_path = getattr(args, "inheritance_review", None)
+    legacy_review_sha = getattr(args, "legacy_review_sha256", None)
+    require(legacy_review_sha is None or args.edits, "--legacy-review-sha256 requires --edits and --inheritance-review")
+    native_fonts, affected_fonts = {}, {}
+    if review_path:
+        system, native_fonts, affected_fonts = effective_fonts(system, review_path)
+    model, legacy_base = production_editor_model(system, plan, grammar, trace, manuscript, load(pack / MANIFEST),
+                                                 review_path, legacy_review_sha)
     edits = load(args.edits) if args.edits else empty_edits(model)
+    edit_model = model_for_edits(model, edits, legacy_base)
     originals = set()
     if args.source:
         check_source(system, args.source)
         if system["source"]["kind"] == "pptx":
             originals = source_media(args.source)
-    adjusted, boxes, replacements = apply_edits(plan, model, edits, originals)
+    adjusted, boxes, replacements = apply_edits(plan, edit_model, edits, originals)
+    effect = effective_edit_record(model, adjusted, boxes)
+    if legacy_base is not None and initial_edits:
+        initial = load(initial_edits)
+        initial_plan, initial_boxes, _ = apply_edits(plan, edit_model, initial, originals)
+        if effective_edit_record(model, initial_plan, initial_boxes) == effect:
+            # Preserve the approved legacy wire bytes when a browser round trip leaves the effect unchanged.
+            edits = initial
+            args = argparse.Namespace(**{**vars(args), "edits": initial_edits})
     pages = check_plan(adjusted, system, check_system(system))
-    if review_path := getattr(args, "inheritance_review", None):
-        report = verify_inherited_layout(review_path, system, pages, boxes=boxes)
-        save_json(stage / "inheritance-report.json", report)
+    substitutions = font_usage(system, pages, native_fonts, affected_fonts) if affected_fonts else []
+    if review_path:
+        inheritance = verify_inherited_layout(review_path, system, pages, boxes=boxes)
+        if substitutions:
+            inheritance["font_substitutions"] = substitutions
+        save_json(stage / "inheritance-report.json", inheritance)
 
     _, fixed_asset, fixed_hashes = make_renderer(system, pack / "assets", set())
     _, stock_asset, stock_hashes = make_renderer(system, pack / "assets", originals)
@@ -252,16 +356,29 @@ def make(args, stage, *, export_token=None):
         return content_asset(name)
 
     draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset)
+    edit_draw, _, _ = make_renderer(system, None, set(), asset_resolver=asset, editable=True)
     fonts = font_styles(pack / "assets")
-    base = render(system, plan["pages"], draw, asset, fonts=fonts)
+    base = render(system, plan["pages"], edit_draw, asset, fonts=fonts)
     replay = render(system, pages, draw, asset, boxes, fonts=fonts)
-    (stage / "deck.html").write_text(editable_html(base, model, edits, export_token), encoding="utf-8")
+    (stage / "deck.html").write_text(editable_html(base, edit_model, edits, export_token), encoding="utf-8")
     (stage / "replay.html").write_text(replay, encoding="utf-8")
     (stage / "storyboard.md").write_text(storyboard_text(model, adjusted, trace), encoding="utf-8")
     save_json(stage / "storyboard.json", plan)
-    save_json(stage / "edits.json", edits)
-    if not args.html_only:
-        write_pptx(system, pages, boxes, asset, stage / "deck.pptx")
+    copy_args = args
+    if args.edits:
+        edit_bytes = args.edits.read_bytes()
+        require(json.loads(edit_bytes) == edits, "Edit file changed during verification")
+        (stage / "edits.json").write_bytes(edit_bytes)
+        copy_args = argparse.Namespace(**{**vars(args), "edits": stage / "edits.json"})
+    else:
+        save_json(stage / "edits.json", edits)
+    pptx = None if args.html_only else stage / "deck.pptx"
+    if pptx:
+        write_pptx(system, pages, boxes, asset, pptx, native_fonts=native_fonts)
+    copy_report = report_copy(copy_args, manuscript, model=(system, pages, grammar, trace),
+                              html=[stage / "deck.html", stage / "replay.html"], pptx=pptx, edits=edits,
+                              effective_edits=effect)
+    save_json(stage / "copy-report.json", copy_report)
     types = {token.split(".", 1)[1] for page in pages
              for token in used_tokens(system["patterns"][page["pattern"]]["layers"], system)
              if token.startswith("type.")}
@@ -269,8 +386,9 @@ def make(args, stage, *, export_token=None):
                       "pptx_bold": system["tokens"]["type"][name]["weight"] >= 600,
                       "reason": "Native PPTX uses regular/bold flags; exact CSS weight needs target-font verification."}
                      for name in sorted(types) if system["tokens"]["type"][name]["weight"] not in {400, 700}]
-    report = {"pages": len(pages), "base": model["base"],
+    report = {"pages": len(pages), "base": edit_model["base"],
               "delivery_status": "draft",
+              "copy_verification": {"status": copy_report["status"], "report": "copy-report.json"},
               "html_layout_verification": {"status": "pending", "scope": "Generated draft; browser verification has not run."},
               "required_fixed_assets": [
                   {"page": page["id"], "layer": layer, **requirement,
@@ -291,18 +409,30 @@ def make(args, stage, *, export_token=None):
     save_json(stage / "make-report.json", report)
     if getattr(args, "verify_html", False):
         report["html_layout_verification"] = verify_html_delivery(stage, getattr(args, "node", "node"))
-        report["delivery_status"] = "layout_checked" if report["html_layout_verification"]["status"] == "passed" else "rejected"
+        if report["html_layout_verification"]["status"] == "failed":
+            report["delivery_status"] = "rejected"
+        elif copy_report["status"] == "passed":
+            report["delivery_status"] = "layout_checked"
         report["font_verification"] = (
             "HTML browser font check passed; generic fonts, source fidelity and native target fonts need separate review."
-            if report["delivery_status"] == "layout_checked" else
+            if report["html_layout_verification"]["status"] == "passed" else
             "HTML browser verification failed or is unavailable; see replay-audit.json. Native target fonts remain unverified.")
-        save_json(stage / "make-report.json", report)
+    if substitutions:
+        font_evidence(stage, pages, substitutions, pptx)
+        report["font_substitutions"] = substitutions
+        save_json(stage / "inheritance-report.json", inheritance)
+        if any(entry["pptx"]["status"] == "mismatch" for entry in substitutions):
+            report["delivery_status"] = "rejected"
+    if copy_report["status"] == "rejected":
+        report["delivery_status"] = "rejected"
+    save_json(stage / "make-report.json", report)
     return report["delivery_status"] != "rejected"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_selection_arguments(parser)
+    add_copy_arguments(parser)
     parser.add_argument("pack", type=Path, help="Reviewed design pack directory or ZIP")
     parser.add_argument("manuscript", type=Path, help="Confirmed semantic manuscript")
     parser.add_argument("--assets", type=Path, help="Root for replaceable content assets")
@@ -326,10 +456,16 @@ def main():
             Image.DecompressionBombError, ValidationError) as error:
         parser.exit(2, f"Make rejected: {error}\n")
     if not success:
+        report_path = args.out / "make-report.json"
+        report = load(report_path) if report_path.exists() else {}
+        if report.get("copy_verification", {}).get("status") == "rejected":
+            parser.exit(2, f"Copy verification failed; diagnostic draft retained at {args.out}. See copy-report.json.\n")
+        if any(row["pptx"]["status"] == "mismatch" for row in report.get("font_substitutions", ())):
+            parser.exit(2, f"PPTX font declarations failed; see {report_path}.\n")
         if (args.out / "replay-audit.json").exists():
             parser.exit(2, f"HTML layout verification failed; diagnostic draft retained at {args.out}. See replay-audit.json.\n")
         parser.exit(2, f"Review the unmatched chapters in {args.out / 'compile-report.json'}\n")
-    print(f"{'Layout-checked draft' if args.verify_html else 'Unverified draft'} written to {args.out}")
+    print(f"{load(args.out / 'make-report.json')['delivery_status']} written to {args.out}")
 
 
 if __name__ == "__main__":

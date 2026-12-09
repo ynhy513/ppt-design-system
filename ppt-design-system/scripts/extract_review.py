@@ -12,8 +12,11 @@ from PIL import Image
 
 from compile_story import check_manuscript, compile_story
 from design_replay import digest, load, reject_constant, reject_duplicates, require
-from image_decisions import ACTIONS, image_report, pdf_signals
+from artwork_scaffold import scaffold_artwork
+from image_decisions import ACTIONS, image_report, pdf_signals, separate_lines
+from markdown_design import markdown_draft
 from package_design import MANIFEST, ZIP_ROOT, check_directory, check_zip
+from source_artwork import SOURCE_ARTWORK_KINDS, inventory_from_scan
 from style_catalog import catalog as pptx_catalog
 
 
@@ -73,6 +76,11 @@ def pdf_inventory(source, assets, catalog, signals):
             require(catalog["pages"] > 0, "PDF contains no pages")
             for page in pdf.pages:
                 start = len(objects)
+                def frame(x, y, width, height):
+                    return [round(value / dimension, 6) for value, dimension in zip(
+                        (x - page.bbox[0], y - page.bbox[1], width, height),
+                        (page.width, page.height, page.width, page.height))]
+
                 for index, image in enumerate(page.images, 1):
                     stream = image["stream"]
                     masks = [resolve1(stream.attrs[key]) for key in ("SMask", "Mask") if key in stream.attrs]
@@ -85,13 +93,10 @@ def pdf_inventory(source, assets, catalog, signals):
                             if record not in media:
                                 media.append(record)
                     identifier = f"p{page.page_number}-image-{index}"
-                    bounds = [round(value / dimension, 6) for value, dimension in zip(
-                        (image["x0"] - page.bbox[0], image["top"] - page.bbox[1], image["width"], image["height"]),
-                        (page.width, page.height, page.width, page.height),
-                    )]
+                    bounds = frame(image["x0"], image["top"], image["width"], image["height"])
                     token_ids = []
                     for record in media:
-                        value = {key: record[key] for key in ("sha256", "mime", "crop")}
+                        value = {key: record[key] for key in ("sha256", "mime", "crop", "needs_context")}
                         token_id = "asset-" + sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
                         catalog["tokens"][token_id] = {"kind": "asset", "value": value}
                         if token_id not in token_ids:
@@ -101,7 +106,15 @@ def pdf_inventory(source, assets, catalog, signals):
                     catalog["objects"][identifier] = {**obj, "tokens": token_ids}
                     objects.append({"id": identifier, **obj, "media": media,
                                     "status": "exported" if media else "no-embedded-image"})
-                signals[page.page_number] = pdf_signals(page, objects[start:])
+                lines = separate_lines(page)
+                for index, line in enumerate(lines, 1):
+                    catalog["objects"][f"p{page.page_number}-text-{index}"] = {
+                        "page": page.page_number, "object": len(page.images) + index,
+                        "kind": "PDF_TEXT", "has_text": True, "tokens": [],
+                        "bounds": frame(line["x0"], line["top"], line["x1"] - line["x0"],
+                                        line["bottom"] - line["top"]),
+                    }
+                signals[page.page_number] = pdf_signals(page, objects[start:], lines=lines)
                 page.close()
     except PDFException as error:
         raise ValueError(f"Cannot read PDF image evidence: {error}") from error
@@ -136,6 +149,8 @@ def scan_source(source, out, *, image_context=None, context_sha=None):
         require(digest(source) == catalog["source_sha256"], "Source changed during extraction")
         save_json(assets / "assets-manifest.json", manifest)
     catalog["source_kind"] = kind
+    if kind in SOURCE_ARTWORK_KINDS:
+        catalog["embedded_media"] = inventory_from_scan(catalog, manifest, assets)
     save_json(out / "element-catalog.json", catalog)
     decisions = image_report(catalog, manifest, signals, image_context, context_sha)
     save_json(out / "image-decisions.json", decisions)
@@ -299,6 +314,57 @@ def coverage_markdown(report):
                       table(("章节", "内容关系", "字段与项数", "状态", "原包结果", "本轮依据", "来源证据"), rows), ""])
 
 
+def scaffold(scan, out):
+    if scan.is_file():
+        require(scan.suffix.lower() in {".md", ".markdown"}, "Scaffold source file must be Markdown")
+        raw = scan.read_bytes()
+        fingerprint = sha256(raw).hexdigest()
+        draft, fonts = markdown_draft(raw, fingerprint)
+        save_json(out / "design-system.draft.json", draft)
+        save_json(out / "style-grammar.draft.json", {
+            "version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {},
+        })
+        save_json(out / "scaffold-report.json", {
+            "status": "draft", "source_sha256": fingerprint, "fonts": fonts,
+            "pending": ["primary_family", "families", "rules", "tokens.type", "token_rules",
+                        "patterns", "elements", "recipes"],
+        })
+        return
+    catalog_path = scan / "element-catalog.json"
+    manifest_path = scan / "assets/assets-manifest.json"
+    require(all(path.resolve().is_relative_to(scan.resolve()) for path in (catalog_path, manifest_path)),
+            "Scan catalog and asset manifest must be inside the scan directory")
+    catalog, manifest = load(catalog_path), load(manifest_path)
+    fingerprint = catalog["source_sha256"]
+    kind, pages = catalog["source_kind"], catalog["pages"]
+    require(type(pages) is int and pages >= 1 and kind in {"pptx", "pdf", "image"}
+            and isinstance(fingerprint, str) and len(fingerprint) == 64
+            and all(char in "0123456789abcdef" for char in fingerprint)
+            and manifest["source_sha256"] == fingerprint and catalog["version"] == manifest["version"] == 1,
+            "Scan catalog and asset manifest must identify the same source")
+    draft = {
+        "version": 1, "source": {"kind": kind, "sha256": fingerprint, "pages": pages},
+        "families": {}, "evidence": {}, "rules": {}, "tokens": {}, "token_rules": {}, "motifs": {}, "patterns": {},
+    }
+    report = {
+        "status": "draft", "source_sha256": fingerprint,
+        "scan_inputs_sha256": {"element-catalog.json": digest(catalog_path), MANIFEST: digest(manifest_path)},
+        "pending": ["primary_family", "families", "evidence", "rules", "tokens", "token_rules",
+                    "patterns", "elements", "recipes"],
+    }
+    if kind in SOURCE_ARTWORK_KINDS:
+        fields, draft_assets, artwork_report = scaffold_artwork(catalog, manifest, scan / "assets", out / "assets")
+        draft.update(fields)
+        report.update(artwork_report)
+        save_json(out / "element-catalog.json", catalog)
+        save_json(out / MANIFEST, draft_assets)
+    save_json(out / "design-system.draft.json", draft)
+    save_json(out / "style-grammar.draft.json", {
+        "version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {},
+    })
+    save_json(out / "scaffold-report.json", report)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -310,18 +376,26 @@ def main():
     assess.add_argument("--pack", type=Path, required=True, help="Reviewed design pack directory or ZIP")
     assess.add_argument("--baseline", type=Path, help="Optional baseline pack for before/after comparison")
     assess.add_argument("--review", type=Path, help="Optional source-backed manual gap decisions")
+    draft = subcommands.add_parser("scaffold", help="Write a source-bound skeleton for human review")
+    draft.add_argument("scan", type=Path, help="Scan output directory or source Markdown file")
+    draft.add_argument("--out", type=Path, required=True, help="New skeleton directory")
     for command in (scan, assess):
         command.add_argument("--out", type=Path, required=True, help="New report directory")
         command.add_argument("--probe", type=Path, default=DEFAULT_PROBE, help="Neutral semantic manuscript")
     args = parser.parse_args()
     try:
-        probe = load(args.probe)
-        check_manuscript(probe)
         require(not args.out.exists() and not args.out.is_symlink(), f"Output already exists: {args.out}")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.out.parent) as temporary:
             out = Path(temporary) / "result"
             out.mkdir()
+            if args.command == "scaffold":
+                scaffold(args.scan, out)
+                out.rename(args.out)
+                print(f"Scaffold written to {args.out}")
+                return
+            probe = load(args.probe)
+            check_manuscript(probe)
             if args.command == "scan":
                 context = load(args.image_context) if args.image_context else None
                 catalog, manifest = scan_source(args.source, out, image_context=context,

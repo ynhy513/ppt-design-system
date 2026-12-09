@@ -38,9 +38,10 @@ def separate_lines(page):
     return lines
 
 
-def pdf_signals(page, images):
+def pdf_signals(page, images, *, lines=None):
     """Pair explicit top/below captions only when object order corroborates the pairing."""
-    lines = separate_lines(page)
+    if lines is None:
+        lines = separate_lines(page)
     captions = []
     for line in lines:
         if not MARKER.fullmatch(line["text"].strip()):

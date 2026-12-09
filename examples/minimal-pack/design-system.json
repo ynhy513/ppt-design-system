@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "source": {"kind": "markdown", "sha256": "0bd250d7428522c6669da4501a1606d745d7ad5c21bfe8b379fe1cb5ca558194", "pages": 1},
+  "primary_family": "main",
+  "families": {"main": {"scope": "primary", "pages": [1], "reason": "The single reference page."}},
+  "evidence": {"specification": {"page": 1, "region": [0, 0, 100, 100], "finding": "Lines 3–4 describe the open canvas, headline and note.", "catalog_refs": ["p1-o1"]}},
+  "rules": {"open-canvas": {"kind": "inferred", "policy": "locked", "statement": "Keep the headline and optional note left-aligned on white.", "evidence": ["specification"]}},
+  "tokens": {
+    "colors": {"paper": "#FFFFFF", "ink": "#161616"},
+    "type": {
+      "headline": {"font": "sans-serif", "size": 4, "weight": 400, "leading": 1.2},
+      "note": {"font": "sans-serif", "size": 1.4, "weight": 400, "leading": 1.2}
+    },
+    "radii": {}, "strokes": {}
+  },
+  "token_rules": {"colors.paper": "open-canvas", "colors.ink": "open-canvas", "type.headline": "open-canvas", "type.note": "open-canvas"},
+  "motifs": {},
+  "patterns": {
+    "cover": {
+      "family": "main", "role": "opening", "reason": "A single headline and optional note.", "rules": ["open-canvas"], "background": "paper",
+      "layers": [
+        {"id": "title", "kind": "text", "slot": "title", "box": [8, 32, 84, 15], "ink": "ink", "type": "headline", "align": "left"},
+        {"id": "note", "kind": "text", "slot": "note", "box": [8, 51, 84, 7], "ink": "ink", "type": "note", "align": "left"}
+      ]
+    }
+  }
+}

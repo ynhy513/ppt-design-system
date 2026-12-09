@@ -5,20 +5,21 @@ from io import BytesIO
 
 from PIL import Image
 from pptx import Presentation
-from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 from data_layers import write_native
+from native_format import font_roles, set_color, set_east_asian
 
 
-def write_pptx(system, pages, boxes, asset, output):
+def write_pptx(system, pages, boxes, asset, output, *, native_fonts=None):
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
     width, height = deck.slide_width, deck.slide_height
     tokens = system["tokens"]
     colors = tokens["colors"]
+    native_fonts = native_fonts or {}
 
     def frame(box, region):
         x, y, w, h = box
@@ -51,10 +52,10 @@ def write_pptx(system, pages, boxes, asset, output):
         return obj
 
     def color(name, paint):
-        return RGBColor.from_string(colors[paint.get(name, name)].lstrip("#"))
+        return colors[paint.get(name, name)]
 
     def line_style(obj, layer, paint, region_width):
-        obj.line.color.rgb = color(layer["stroke"], paint)
+        set_color(obj.line.color, color(layer["stroke"], paint))
         obj.line.width = Pt(region_width / 12700 * tokens["strokes"][layer["weight"]] / 1600)
 
     def freeform_curve(shapes, points):
@@ -92,11 +93,7 @@ def write_pptx(system, pages, boxes, asset, output):
                               "bottom": MSO_ANCHOR.BOTTOM}[layer.get("vertical_align", "middle")]
         style = tokens["type"][layer["type"]]
         size_pt = font_width / 12700 * style["size"] / 100
-        fonts = [name.strip() for name in style["font"].split(",")]
-        font = next((name for name in fonts if name not in {"sans-serif", "serif", "monospace"}), "Arial")
-        east_asian = next((name for name in fonts if name.startswith(("PingFang", "Microsoft YaHei", "Noto Sans CJK",
-                                                                        "Noto Serif CJK", "Songti", "STSong",
-                                                                        "Hiragino", "SimHei", "SimSun"))), font)
+        font, east_asian = native_fonts.get(layer["type"], font_roles(style["font"]))
         value = slots[layer["slot"]] if "slot" in layer else layer["value"]
         phrase = slots.get(layer.get("underline_slot"), "")
         start = value.find(phrase) if phrase else -1
@@ -120,31 +117,41 @@ def write_pptx(system, pages, boxes, asset, output):
                 run.font.size = Pt(size_pt)
                 if "tracking" in style:
                     run._r.get_or_add_rPr().set("spc", str(round(run.font.size.pt * style["tracking"] * 100)))
-                run.font.color.rgb = color(layer["ink"], paint)
+                set_color(run.font.color, color(layer["ink"], paint))
                 if start >= 0 and start <= offset + a < end:
                     run.font.underline = True
-                east_asian_font = OxmlElement("a:ea")
-                east_asian_font.set("typeface", east_asian)
-                run._r.get_or_add_rPr().append(east_asian_font)
+                set_east_asian(run.font, east_asian)
             offset += len(row) + 1
         return obj
 
-    def draw(shapes, layer, slots, region, font_width, paint):
+    def draw(shapes, layer, slots, region, font_width, paint, address):
         kind, identifier = layer["kind"], layer["id"]
+        if "slot" in layer and slots[layer["slot"]] == "":
+            return
+        in_motif = "/" in address
+        address = f"{address}/{identifier}"
         if kind == "motif":
-            obj = shapes.add_group_shape()
             nested = frame(layer["box"], region)
             bindings = layer.get("bindings", {})
-            for part in system["motifs"][layer["motif"]]:
-                draw(obj.shapes, part, {k: slots[v] for k, v in bindings.items()}, nested,
-                     font_width if bindings else nested[2], layer.get("paint", {}))
+            values = {key: slots[value] for key, value in bindings.items()}
+            parts = [part for part in system["motifs"][layer["motif"]]
+                     if "slot" not in part or values[part["slot"]] != ""]
+            if not parts:
+                return
+            obj = shapes.add_group_shape()
+            for part in parts:
+                draw(obj.shapes, part, values, nested, font_width if bindings else nested[2],
+                     layer.get("paint", {}), address)
         elif kind in {"line", "curve"}:
             points = [emu(frame([x, y, 0, 0], region)[:2]) for x, y in layer["points"]]
             if kind == "curve":
                 obj = freeform_curve(shapes, points)
             else:
                 obj = shapes.add_connector(MSO_CONNECTOR.STRAIGHT, *(points[0] + points[1]))
-            line_style(obj, layer, paint, region[2])
+            line_style(obj, layer, paint, width)
+            value = color(layer["stroke"], paint)
+            if obj.line.width < 9525 and not (len(value) == 9 and value[7:] == "00"):
+                raise ValueError(f"[stroke_too_thin] {address}: {obj.line.width} EMU < 9525 EMU")
             if layer.get("arrow"):
                 tail = OxmlElement("a:tailEnd")
                 tail.set("type", "triangle")
@@ -154,14 +161,23 @@ def write_pptx(system, pages, boxes, asset, output):
             if kind == "text":
                 obj = text(shapes, layer, bounds, slots, paint, font_width)
             elif kind in {"chart", "table"}:
-                obj = write_native(shapes, layer, system, slots[layer["slot"]], emu(bounds), width)
+                obj = write_native(shapes, layer, system, slots[layer["slot"]], emu(bounds), width,
+                                   fonts=native_fonts.get(layer["type"]))
             elif kind == "box":
-                obj = shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE if "radius" in layer else MSO_SHAPE.RECTANGLE,
-                                       *emu(bounds))
+                ellipse = layer.get("shape") == "ellipse"
+                radius = tokens["radii"][layer["radius"]] if "radius" in layer else 0
+                if not ellipse and in_motif and radius >= 15:
+                    short, long = sorted(bounds[2:])
+                    if short <= width * 40 / 1600 and long / short > 1.35:
+                        raise ValueError(f"[dot_stretched] {address}: aspect {long / short:.2f} > 1.35; declare shape=ellipse")
+                    if font_width * radius / 100 < .45 * short:
+                        raise ValueError(f"[rounded_rect_deformed] {address}: radius below 45% of the short edge; declare shape=ellipse")
+                shape = MSO_SHAPE.OVAL if ellipse else (MSO_SHAPE.ROUNDED_RECTANGLE if "radius" in layer else MSO_SHAPE.RECTANGLE)
+                obj = shapes.add_shape(shape, *emu(bounds))
                 obj.fill.solid()
-                obj.fill.fore_color.rgb = color(layer["fill"], paint)
-                if "radius" in layer:
-                    obj.adjustments[0] = min(.5, font_width * tokens["radii"][layer["radius"]] / 100 / min(bounds[2:]))
+                set_color(obj.fill.fore_color, color(layer["fill"], paint))
+                if shape == MSO_SHAPE.ROUNDED_RECTANGLE:
+                    obj.adjustments[0] = min(.5, font_width * radius / 100 / min(bounds[2:]))
                 if "stroke" in layer:
                     line_style(obj, layer, paint, font_width)
                 else:
@@ -186,7 +202,7 @@ def write_pptx(system, pages, boxes, asset, output):
         pattern = system["patterns"][page["pattern"]]
         fill = slide.background.fill
         fill.solid()
-        fill.fore_color.rgb = color(pattern["background"], {})
+        set_color(fill.fore_color, color(pattern["background"], {}))
         backdrop = system["families"][pattern["family"]].get("backdrop")
         if backdrop:
             obj = picture(slide.shapes, asset(backdrop["file"], backdrop["sha256"], backdrop=True),
@@ -194,5 +210,6 @@ def write_pptx(system, pages, boxes, asset, output):
             obj.name = "background-artwork"
         for layer in pattern["layers"]:
             change = boxes.get(page["id"], {}).get(layer["id"])
-            draw(slide.shapes, {**layer, "box": change} if change else layer, page["slots"], (0, 0, width, height), width, {})
+            draw(slide.shapes, {**layer, "box": change} if change else layer, page["slots"],
+                 (0, 0, width, height), width, {}, page["id"])
     deck.save(output)

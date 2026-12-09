@@ -9,6 +9,7 @@ from pptx.opc.packuri import PackURI
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
+from extract_review import scaffold, scan_source
 from style_catalog import catalog
 
 
@@ -51,6 +52,16 @@ def test_exports_svg_and_original_alpha_fallback_from_group(tmp_path):
     assert catalog(source, assets_out=all_assets) == result
     automatically_exported = json.loads((all_assets / "assets-manifest.json").read_text())
     assert automatically_exported["objects"] == [exported]
+
+    scan, draft = tmp_path / "scan", tmp_path / "draft"
+    scan.mkdir()
+    draft.mkdir()
+    scan_source(source, scan)
+    scaffold(scan, draft)
+    assert [path.read_bytes() for path in (draft / "assets").glob("*.svg")] == [svg]
+    report = json.loads((draft / "scaffold-report.json").read_text())
+    proof = report["representative_pages"][0]["layers"][0]
+    assert proof["crop"] == {"l": "15000"} and "Grouped objects" in proof["limitations"][0]
 
 
 def test_empty_title_placeholder_records_layout_and_master_type_evidence(tmp_path):

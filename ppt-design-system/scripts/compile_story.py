@@ -4,26 +4,36 @@ import argparse
 import json
 from pathlib import Path
 
-from jsonschema import ValidationError
+from jsonschema import ValidationError, validate
 
 from design_replay import check_plan, check_system, digest, load, require, used_tokens
 
-KINDS = {"background", "image", "icon", "color", "type", "component", "motif", "spacing", "stroke"}
-CHAPTER_FIELDS = {"id", "relation", "intent", "fields", "items"}
+SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 
 
 def check_grammar(system, catalog, grammar, contracts):
+    try:
+        validate(grammar, load(SCHEMAS / "style-grammar.schema.json"))
+    except ValidationError as error:
+        path = list(error.absolute_path)
+        if len(path) >= 3 and path[0] == "recipes" and path[2] == "limits":
+            raise ValueError(f"Invalid capacity limits at {'/'.join(map(str, path))}: {error.message}") from None
+        raise
     require(grammar["version"] == 1 and catalog["version"] == 1, "Unsupported catalog or grammar")
     require(system["source"]["sha256"] == catalog["source_sha256"] == grammar["source_sha256"],
             "Catalog, grammar and system must describe the same source")
     require(system["source"]["pages"] == catalog["pages"], "Catalog page count does not match")
     families, elements = system["families"], grammar["elements"]
     for key, evidence in system["evidence"].items():
-        require(all(ref in catalog["objects"] and catalog["objects"][ref]["page"] == evidence["page"]
-                    for ref in evidence.get("catalog_refs", ())), f"Unresolved scoped source objects on {key}")
+        for index, ref in enumerate(evidence.get("catalog_refs", ())):
+            item = catalog["objects"].get(ref)
+            expected = evidence["page"]
+            if item is None or item["page"] != expected:
+                observed = "is missing from the catalog" if item is None else f"is on page {item['page']}"
+                raise ValueError(f"Unresolved scoped source objects on {key} "
+                                 f"(evidence/{key}/catalog_refs/{index}): {ref!r} {observed}; "
+                                 f"evidence is on page {expected}, so cite a catalog object on the same page")
     for key, element in elements.items():
-        require(element["kind"] in KINDS and element["status"] in {"inherited", "extended"},
-                f"Unknown element type or status: {key}")
         require(element["family"] in families and families[element["family"]]["scope"] != "excluded",
                 f"Excluded or unknown element family: {key}")
         require(element["objects"] and all(ref in catalog["objects"] for ref in element["objects"]),
@@ -31,11 +41,15 @@ def check_grammar(system, catalog, grammar, contracts):
         require(all(catalog["objects"][ref]["page"] in families[element["family"]]["pages"]
                     for ref in element["objects"]), f"Mixed source families on element: {key}")
         available = {token for ref in element["objects"] for token in catalog["objects"][ref]["tokens"]}
-        require(element["tokens"] and all(token in available and token in catalog["tokens"]
-                                          for token in element["tokens"]), f"Unresolved visual tokens on: {key}")
+        unresolved = set(element["tokens"]) - (available & catalog["tokens"].keys())
+        require(not unresolved, f"Unresolved visual tokens on: {key} (elements/{key}/tokens): {', '.join(sorted(unresolved))}")
         require(element["relations"] and element["use"].strip(), f"Missing applicability on element: {key}")
-        if element["status"] == "extended":
-            require(element.get("change", "").strip(), f"Explain the extension on element: {key}")
+        if element["status"] == "extended" and not element.get("change", "").strip():
+            layers = [f"{recipe['pattern']}/{layer}" for recipe in grammar["recipes"].values()
+                      for layer in recipe["use_elements"].get(key, [])]
+            actual = repr(element["change"]) if "change" in element else "missing"
+            raise ValueError(f"Explain the extension on element: {key} (elements/{key}/change) is {actual}; "
+                             f"describe the specific change; layers: {', '.join(dict.fromkeys(layers)) or '(unbound)'}")
     for key, recipe in grammar["recipes"].items():
         pattern_id = recipe["pattern"]
         require(pattern_id in contracts, f"Unknown pattern on recipe: {key}")
@@ -46,9 +60,15 @@ def check_grammar(system, catalog, grammar, contracts):
         covered = set()
         for element, layers in uses.items():
             spec = elements[element]
-            require(recipe["relation"] in spec["relations"] and spec["family"] == family,
-                    f"Incompatible element on {key}: {element}")
-            require(not (set(layers) - ids), f"Unknown layer binding on {key}: {element}")
+            context = f"Incompatible element on {key}: {element} (pattern {pattern_id}, layers {layers!r})"
+            require(recipe["relation"] in spec["relations"],
+                    f"{context}; elements/{element}/relations={spec['relations']!r} must include "
+                    f"recipes/{key}/relation={recipe['relation']!r}; bind an applicable element "
+                    "or document the relation in its applicability")
+            require(spec["family"] == family, f"{context}; elements/{element}/family={spec['family']!r}; "
+                    f"bind an element in the pattern family {family!r}")
+            unknown = set(layers) - ids
+            require(not unknown, f"Unknown layer binding on {key}/{element}: {', '.join(sorted(unknown))}")
             if spec["kind"] == "background":
                 backdrop = families[family].get("backdrop")
                 evidence = system["evidence"].get(backdrop["evidence"]) if backdrop else None
@@ -59,15 +79,26 @@ def check_grammar(system, catalog, grammar, contracts):
             else:
                 require(layers, f"Missing layer binding on {key}: {element}")
             covered.update(layers)
-        require(covered == ids and recipe["focus"] in covered, f"Unbound layout layers on recipe: {key}")
+        unbound = []
+        if missing := ids - covered:
+            unbound.append("unbound layers " + ", ".join(sorted(missing)))
+        if recipe["focus"] not in covered:
+            unbound.append("unbound focus " + recipe["focus"])
+        require(not unbound, f"Unbound layout layers on recipe: {key}: {'; '.join(unbound)}")
         family_backdrop = families[family].get("backdrop")
         require(not family_backdrop or any(elements[element]["kind"] == "background" for element in uses),
                 f"Recipe must identify its fixed background: {key}")
         mapped = [*recipe["fields"].values(), *(slot for row in recipe["items"] for slot in row.values())]
         require(len(mapped) == len(set(mapped)) and set(mapped) == slots.keys(), f"Invalid slot mapping: {key}")
-        require(recipe["limits"].keys() == slots.keys() and all(
-            type(limit) is int and 1 <= limit <= 600 for limit in recipe["limits"].values()
-        ), f"Invalid capacity limits: {key}")
+        limits = recipe["limits"]
+        invalid = []
+        if missing := slots.keys() - limits.keys():
+            invalid.append("missing slots " + ", ".join(sorted(missing)))
+        if unexpected := limits.keys() - slots.keys():
+            invalid.append("unknown slots " + ", ".join(sorted(unexpected)))
+        if bad := [slot for slot, limit in sorted(limits.items()) if type(limit) is not int]:
+            invalid.append("expected integer at " + ", ".join(f"recipes/{key}/limits/{slot}" for slot in bad))
+        require(not invalid, f"Invalid capacity limits: {key} (recipes/{key}/limits): {'; '.join(invalid)}")
 
 
 def fit(chapter, recipe):
@@ -88,22 +119,8 @@ def fit(chapter, recipe):
 
 
 def check_manuscript(manuscript):
-    require(isinstance(manuscript, dict), "Expected a semantic manuscript object")
-    require({"version", "chapters"} <= manuscript.keys() <= {"version", "chapters", "sequence"},
-            "The manuscript accepts chapter semantics and an optional sequence")
+    validate(manuscript, load(SCHEMAS / "manuscript.schema.json"))
     chapters = manuscript["chapters"]
-    require(manuscript["version"] == 1 and isinstance(chapters, list) and 1 <= len(chapters) <= 120,
-            "Expected 1–120 semantic chapters")
-    require(all(isinstance(chapter, dict) and CHAPTER_FIELDS <= chapter.keys() <= CHAPTER_FIELDS | {"variant"}
-                for chapter in chapters), "Chapters must contain only semantic fields")
-    for chapter in chapters:
-        require(isinstance(chapter["fields"], dict) and isinstance(chapter["items"], list)
-                and all(isinstance(item, dict) for item in chapter["items"]), "Invalid chapter fields")
-        values = [*chapter["fields"].values(), *(value for item in chapter["items"] for value in item.values())]
-        require(all(isinstance(value, str) and (value == "" or value.strip()) for value in values),
-                "Invalid chapter value")
-        require(all(isinstance(chapter[key], str) and chapter[key].strip()
-                    for key in ("id", "relation", "intent")), "Missing chapter ID, relation or intent")
     require(len({chapter["id"] for chapter in chapters}) == len(chapters), "Duplicate chapter ID")
 
 

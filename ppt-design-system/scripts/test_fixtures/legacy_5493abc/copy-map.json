@@ -1,0 +1,1 @@
+{"version": 1, "original_sha256": "619c95929a4228f20be8558950c64584e9d781cc50d9701fec221f9579018341", "fragments": [{"id": "opening", "start": 0, "end": 15}], "targets": [{"path": "/chapters/0/fields/title", "origin": "source", "fragments": ["opening"]}, {"path": "/chapters/0/fields/note", "origin": "added"}]}
