@@ -39,11 +39,36 @@ def source_artwork_waiver(value):
     return reason
 
 
+def draft_markers(value, path):
+    """Find reserved identifiers and draft states in the editable design documents."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from draft_markers(item, f"{path}/{index}")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            address = f"{path}/{key}"
+            if any(part.startswith("draft-") for part in key.split(".")):
+                yield address
+            if key == "status" and item == "draft":
+                yield address + "=draft"
+            if key not in {"reason", "statement", "finding", "use", "change", "layout", "purpose", "value"}:
+                yield from draft_markers(item, address)
+    elif isinstance(value, str) and re.fullmatch(r"draft-[\w-]+", value):
+        yield f"{path}={value}"
+
+
 def validate_pack(names, read, *, source=None, report=None):
     required = ROOT_FILES | {MANIFEST}
     errors = [f"Missing required file: {name}" for name in sorted(required - names)]
     errors += [f"Unexpected top-level file: {name}" for name in sorted(names - required)
                if not name.startswith("assets/")]
+    markers = []
+    for name in ("design-system.json", "style-grammar.json", "design-system.draft.json", "style-grammar.draft.json",
+                 "scaffold-report.json"):
+        if name in names:
+            markers.extend(draft_markers(json.loads(read(name)), name))
+    if markers:
+        return errors + [f"Draft placeholder: {marker}" for marker in markers]
     if required - names:
         return errors
     if not read("STYLE.md").strip():

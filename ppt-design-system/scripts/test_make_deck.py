@@ -15,12 +15,12 @@ def test_delivery_verification_records_real_failure_and_preserves_draft(tmp_path
     from types import SimpleNamespace
     draft = tmp_path / "replay.html"
     draft.write_text("<main>Keep this diagnostic draft</main>")
-    monkeypatch.setattr("make_deck.subprocess.run", lambda *a, **kw: SimpleNamespace(
+    monkeypatch.setattr("visual_previews.subprocess.run", lambda *a, **kw: SimpleNamespace(
         returncode=2, stdout=json.dumps({"passed": False, "checks": [{"issues": ["p1/title: expected 4cqw"]}]}), stderr=""))
     result = verify_html_delivery(tmp_path)
     assert result["status"] == "failed" and "Keep this" in draft.read_text()
     assert json.loads((tmp_path / "replay-audit.json").read_text())["checks"][0]["issues"]
-    monkeypatch.setattr("make_deck.subprocess.run", lambda *a, **kw: SimpleNamespace(
+    monkeypatch.setattr("visual_previews.subprocess.run", lambda *a, **kw: SimpleNamespace(
         returncode=0, stdout=json.dumps({"passed": True, "checks": []}), stderr=""))
     assert verify_html_delivery(tmp_path)["status"] == "passed"
 
@@ -29,7 +29,7 @@ def test_delivery_verification_does_not_pass_when_browser_is_missing(tmp_path, m
     import json
     (tmp_path / "replay.html").write_text("<main>Draft</main>")
     def missing(*a, **kw): raise FileNotFoundError("No configured Node executable")
-    monkeypatch.setattr("make_deck.subprocess.run", missing)
+    monkeypatch.setattr("visual_previews.subprocess.run", missing)
     assert verify_html_delivery(tmp_path)["status"] == "failed"
     assert "No configured Node" in json.loads((tmp_path / "replay-audit.json").read_text())["error"]
 

@@ -10,7 +10,7 @@ from design_replay import require
 WEB_IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
               ".webp": "image/webp", ".svg": "image/svg+xml"}
 SOURCE_ARTWORK_KINDS = {"pptx", "pdf"}
-MAX_ASSETS = 15
+MAX_ASSETS = 20
 MAX_ASSET_BYTES = 8 * 1024**2
 
 
@@ -27,6 +27,12 @@ def clipped_box(bounds):
     left, top, right, bottom = (round(100 * min(1, max(0, edge)), 4)
                                for edge in (x, y, x + width, y + height))
     return [left, top, round(right - left, 4), round(bottom - top, 4)] if right > left and bottom > top else None
+
+
+def visible_box(obj):
+    if not obj.get("hidden"):
+        return clipped_box(obj.get("slide_bounds", obj.get("bounds", ())))
+    return None
 
 
 def source_media(catalog, object_id, *, with_context=False):
@@ -146,7 +152,7 @@ def rank_artwork(catalog, originals, kind, *, require_inventory=False):
         page_areas = defaultdict(float)
         for identifier in row["occurrences"]:
             obj = catalog["objects"][identifier]
-            box = clipped_box(obj.get("slide_bounds", obj.get("bounds", ())))
+            box = visible_box(obj)
             page_areas[obj["page"]] = max(page_areas[obj["page"]], box[2] * box[3] if box else 0)
         row.update(pages=sorted(page_areas), page_count=len(page_areas),
                    cover_area=page_areas.get(1, 0), max_area=max(page_areas.values()))

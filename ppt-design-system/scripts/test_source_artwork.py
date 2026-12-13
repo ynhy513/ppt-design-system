@@ -58,6 +58,17 @@ def image_deck(tmp_path):
 
 def test_scaffold_cli_retains_real_assets_and_text_geometry(image_deck, tmp_path):
     source, scan = image_deck
+    sheets = load(scan / "asset-contact-sheets/index.json")
+    inventory = (scan / "asset-inventory.md").read_text()
+    assert len(sheets) == 3 and len({e["id"] for e in sheets}) == 3
+    assert all(e["number"] in inventory and e["file"] in inventory for e in sheets)
+    assert [p.name for p in sorted((scan / "source-pages").glob("page-*.png"))] == [
+        f"page-{n:02}.png" for n in range(1, 6)]
+    for directory in ("source-pages", "asset-contact-sheets"):
+        for file in (scan / directory).glob("*.png"):
+            with Image.open(file) as image:
+                image.load()
+                assert image.width > 100 and image.height > 100
     draft = tmp_path / "draft"
     again = tmp_path / "again"
     for output in (draft, again):
@@ -79,7 +90,17 @@ def test_scaffold_cli_retains_real_assets_and_text_geometry(image_deck, tmp_path
     cover = system["patterns"]["source-page-1"]["layers"]
     assert cover[0]["box"] == [0, 13.33, 5, 13.33]
     assert cover[0]["kind"] == "image" and cover[0]["position"] and cover[0]["fit"]
-    assert cover[-1]["slot"] == "slot-p1-o7"
+    assert cover[-1]["slot"] == "draft-slot-p1-o7"
+    result = cli("design_replay.py", draft, "--out", tmp_path / "replay")
+    assert result.returncode == 0, result.stderr
+    receipt = load(tmp_path / "replay/receipt.json")
+    assert receipt["status"] == "draft"
+    assert len(receipt["html_layout_verification"]["previews"]["slides"]) == 4
+    archive = tmp_path / "draft.zip"
+    rejected = cli("package_design.py", draft, "--out", archive)
+    assert rejected.returncode == 2 and not archive.exists()
+    for marker in ("status=draft", "draft-primary", "draft-page-1", "draft-slot-", "draft-body"):
+        assert marker in rejected.stderr
     assert b"Unpublished fixture text" not in files[Path("design-system.draft.json")]
 
 
@@ -180,7 +201,7 @@ def test_preselection_caps_include_byte_boundary_and_keep_cover(tmp_path):
     cover = deck.slides.add_slide(deck.slide_layouts[6])
     content = deck.slides.add_slide(deck.slide_layouts[6])
     limit = 8 * 1024**2
-    for index in range(19):
+    for index in range(24):
         picture = tmp_path / f"picture-{index}.png"
         Image.new("RGB", (32, 20), (index, 77, 90)).save(picture)
         if index < 2:
@@ -193,13 +214,17 @@ def test_preselection_caps_include_byte_boundary_and_keep_cover(tmp_path):
         else:
             content.shapes.add_picture(str(picture), Inches(1), Inches(1), Inches(2), Inches(1))
     source, scan, draft = [tmp_path / name for name in ("volume.pptx", "scan", "draft")]
+    for _ in range(10):
+        cover.shapes.add_picture(str(tmp_path / "picture-2.png"), Inches(1), Inches(1), Inches(2), Inches(1))
     deck.save(source)
     result = cli("extract_review.py", "scan", source, "--out", scan)
     assert result.returncode == 0, result.stderr
     result = cli("extract_review.py", "scaffold", scan, "--out", draft)
     assert result.returncode == 0, result.stderr
     selection = load(draft / "scaffold-report.json")["asset_selection"]
-    assert selection["eligible_count"] == 19 and len(selection["selected"]) == 15
+    layers = load(draft / "design-system.draft.json")["patterns"]["source-page-1"]["layers"]
+    assert len(layers) == 8
+    assert selection["eligible_count"] == 24 and len(selection["selected"]) == 20
     assert selection["selected"][0]["bytes"] == limit and selection["selected"][0]["reason"] == "cover"
     assert len([row for row in selection["skipped"] if row["reason"] == "over-selection-limit"]) == 3
     assert [(row["bytes"], row["reason"]) for row in selection["skipped"] if row["bytes"] > limit] == [
@@ -264,7 +289,7 @@ def test_pdf_cli_uses_dct_objects_and_text_but_skips_undecoded_streams(tmp_path,
     assert len(candidate["fixed_assets"]) == report["asset_selection"]["eligible_count"] == eligible
     layers = candidate["patterns"]["source-page-1"]["layers"]
     assert len(layers) == eligible + 1
-    assert layers[-1]["slot"] == "slot-p1-text-1" and layers[-1]["box"][2] > 0
+    assert layers[-1]["slot"] == "draft-slot-p1-text-1" and layers[-1]["box"][2] > 0
     expected_skips = ["unsupported-format"]
     if masked:
         expected_skips += ["requires-source-context", "unsupported-format"]
@@ -444,3 +469,46 @@ def test_pdf_image_in_used_motif_packages_with_the_same_source_checks(three_imag
     save(pack / "element-catalog.json", catalog)
     result = cli("package_design.py", pack, "--source", source)
     assert result.returncode == 2 and "extract_review.py scan" in result.stderr
+
+def test_source_preview_dependency_and_explicit_skip(tmp_path, monkeypatch):
+    source = tmp_path / "source.pptx"
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[6])
+    deck.save(source)
+    monkeypatch.setenv("SOFFICE_BIN", str(tmp_path / "missing"))
+    out = tmp_path / "scan"
+    failed = cli("extract_review.py", "scan", source, "--out", out)
+    assert failed.returncode == 2 and not out.exists()
+    assert "brew install --cask libreoffice" in failed.stderr and "apt-get install" in failed.stderr
+    result = cli("extract_review.py", "scan", source, "--out", out, "--no-source-preview")
+    assert result.returncode == 0, result.stderr
+    assert load(out / "component-coverage.json")["source_preview"]["status"] == "skipped"
+    assert not (out / "source-pages").exists()
+
+
+def test_reserved_identifiers_in_formal_named_files(tmp_path):
+    pack = tmp_path / "pack"
+    shutil.copytree(SCRIPTS.parents[1] / "examples/minimal-pack", pack)
+    path = pack / "style-grammar.json"
+    grammar = load(path)
+    grammar["recipes"]["draft-opening"] = grammar["recipes"].pop("opening")
+    save(path, grammar)
+    archive = tmp_path / "formal.zip"
+    result = cli("package_design.py", pack, "--out", archive)
+    assert result.returncode == 2 and "recipes/draft-opening" in result.stderr and not archive.exists()
+    grammar["recipes"]["opening"] = grammar["recipes"].pop("draft-opening")
+    save(path, grammar)
+    assert cli("package_design.py", pack, "--out", archive).returncode == 0 and archive.is_file()
+
+
+def test_pdf_render_rejects_missing_page_or_renderer(tmp_path, monkeypatch):
+    from visual_previews import source_pages
+    source = tmp_path / "two-pages.pdf"
+    pdf_fixture(source, 1, extra_page=True)
+    with pytest.raises(ValueError, match="Rendered 2 pages, expected 3"):
+        source_pages(source, tmp_path, 3)
+    missing = tmp_path / "no-poppler"
+    missing.mkdir()
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(ValueError, match="Missing pdftoppm"):
+        source_pages(source, missing, 2)

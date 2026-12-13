@@ -1,5 +1,6 @@
-/* Check actual Chromium output without loading the network or writing screenshots. */
+/* Check actual Chromium output using the desktop screenshot bytes for both hashes and previews. */
 const { createHash } = require('node:crypto');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport, checkFixedAssets, readFixedAssetRequirements } = require('./replay_inheritance.cjs');
@@ -7,8 +8,9 @@ const checkDecorations = require('./replay_decorations.cjs');
 
 async function main() {
   const input = process.argv[2];
-  if (!input || process.argv.length !== 3) {
-    throw new Error('Usage: node audit_replay.cjs /path/to/replay.html');
+  const directory = process.argv[3] === '--screenshots-dir' && process.argv[4];
+  if (!input || !(process.argv.length === 3 || (directory && process.argv.length === 5))) {
+    throw new Error('Usage: node audit_replay.cjs /path/to/replay.html [--screenshots-dir DIR]');
   }
   const requiredAssets = readFixedAssetRequirements(input);
   const inheritance = readOptionalReport(input, 'inheritance-report.json');
@@ -69,10 +71,12 @@ async function main() {
       issues.push(...fontReview.issues);
       issues.push(...await checkFixedAssets(page, requiredAssets));
       const screenshots = {};
-      if (!issues.length && width === 1200) {
-        for (const slide of await pages.all()) {
+      if (width === 1200 && (!issues.length || directory)) {
+        if (directory) mkdirSync(directory, { recursive: true });
+        for (const [index, slide] of (await pages.all()).entries()) {
           const id = await slide.getAttribute('id');
           const png = await slide.screenshot({ animations: 'disabled' });
+          if (directory) writeFileSync(resolve(directory, `slide-${String(index + 1).padStart(2, '0')}.png`), png);
           screenshots[id] = createHash('sha256').update(png).digest('hex');
         }
       }

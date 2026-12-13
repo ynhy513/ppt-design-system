@@ -10,8 +10,10 @@ from zipfile import BadZipFile, ZipFile
 from jsonschema import ValidationError
 from PIL import Image
 
+from scaffold_baseline import complete_baseline
 from compile_story import check_manuscript, compile_story
 from design_replay import digest, load, reject_constant, reject_duplicates, require
+from visual_previews import contact_sheets, source_pages
 from artwork_scaffold import scaffold_artwork
 from image_decisions import ACTIONS, image_report, pdf_signals, separate_lines
 from markdown_design import markdown_draft
@@ -174,7 +176,7 @@ def image_decisions_markdown(report):
     return "\n".join(lines)
 
 
-def inventory_markdown(catalog, manifest):
+def inventory_markdown(catalog, manifest, numbers=None):
     kind = catalog["source_kind"]
     rows, unique = [], set()
     for obj in manifest["objects"]:
@@ -188,11 +190,11 @@ def inventory_markdown(catalog, manifest):
                 "原件已剥离" if item else "未发现独立媒体"
             )
             if item and not item.get("needs_context") and item["mime"] not in {
-                "image/png", "image/jpeg", "image/jpg", "image/webp",
+                "image/png", "image/jpeg", "image/jpg", "image/webp", "image/svg+xml",
             }:
                 status += " · HTML 需转格式"
             bounds = ", ".join(f"{value:.3f}" for value in obj.get("bounds", ())) or "—"
-            rows.append((obj["id"], source, bounds, crop, file, status,
+            rows.append(((numbers or {}).get(item.get("sha256"), "—"), obj["id"], source, bounds, crop, file, status,
                          obj.get("role", "待判定"), obj.get("follows", "待判定")))
     output = ["# 素材清单", "", f"来源 **{kind}** · {catalog['pages']} 页 · "
               f"{len(manifest['objects'])} 个登记实例 · {len(unique)} 份去重原件", "",
@@ -208,7 +210,7 @@ def inventory_markdown(catalog, manifest):
         output += [f"整张截图提供视觉证据{' · ' + ' × '.join(map(str, size)) if size else ''}。"
                    "裁切与重建件可在审阅后登记，截图内的独立原件和图层待确认。", ""]
     if rows:
-        output.append(table(("实例", "包内地址", "画幅内区域", "源裁切", "文件", "文件状态", "视觉角色", "跟随"), rows))
+        output.append(table(("编号", "实例", "包内地址", "画幅内区域", "源裁切", "文件", "文件状态", "视觉角色", "跟随"), rows))
     derivatives = manifest.get("derivatives", [])
     if derivatives:
         output += ["", "## 衍生件", "", table(("文件", "来源", "处理", "角色"), (
@@ -352,16 +354,18 @@ def scaffold(scan, out):
         "pending": ["primary_family", "families", "evidence", "rules", "tokens", "token_rules",
                     "patterns", "elements", "recipes"],
     }
+    grammar = {"version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {}}
     if kind in SOURCE_ARTWORK_KINDS:
         fields, draft_assets, artwork_report = scaffold_artwork(catalog, manifest, scan / "assets", out / "assets")
         draft.update(fields)
+        grammar, plan = complete_baseline(draft, catalog)
+        save_json(out / "baseline-plan.json", plan)
+        report["pending"] = ["Review family, semantic bindings, tokens and representative layouts."]
         report.update(artwork_report)
         save_json(out / "element-catalog.json", catalog)
         save_json(out / MANIFEST, draft_assets)
     save_json(out / "design-system.draft.json", draft)
-    save_json(out / "style-grammar.draft.json", {
-        "version": 1, "source_sha256": fingerprint, "elements": {}, "recipes": {},
-    })
+    save_json(out / "style-grammar.draft.json", grammar)
     save_json(out / "scaffold-report.json", report)
 
 
@@ -369,6 +373,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
     scan = subcommands.add_parser("scan", help="Extract source media and write initial coverage")
+    scan.add_argument("--no-source-preview", action="store_true")
     scan.add_argument("source", type=Path)
     scan.add_argument("--image-context", type=Path, help="Optional target subjects by source-page region")
     assess = subcommands.add_parser("assess", help="Reassess coverage with a reviewed design pack")
@@ -396,11 +401,15 @@ def main():
                 return
             probe = load(args.probe)
             check_manuscript(probe)
+            numbers = {}
             if args.command == "scan":
                 context = load(args.image_context) if args.image_context else None
                 catalog, manifest = scan_source(args.source, out, image_context=context,
                                                 context_sha=digest(args.image_context) if args.image_context else None)
+                numbers = contact_sheets(out, catalog, manifest)
                 report = coverage(catalog, probe, digest(args.probe))
+                report["source_preview"] = ({"status": "skipped", "reason": "--no-source-preview"}
+                                            if args.no_source_preview else source_pages(args.source, out, catalog["pages"]))
             else:
                 scan_catalog = load(args.scan / "element-catalog.json")
                 matches, manifest, catalog = read_pack(args.pack, scan_catalog, probe)
@@ -416,7 +425,7 @@ def main():
                             "Image decisions do not describe the scanned source")
                     save_json(out / "image-decisions.json", image_actions)
                     (out / "image-decisions.md").write_text(image_decisions_markdown(image_actions), encoding="utf-8")
-            (out / "asset-inventory.md").write_text(inventory_markdown(catalog, manifest), encoding="utf-8")
+            (out / "asset-inventory.md").write_text(inventory_markdown(catalog, manifest, numbers), encoding="utf-8")
             save_json(out / "component-coverage.json", report)
             (out / "component-coverage.md").write_text(coverage_markdown(report), encoding="utf-8")
             out.rename(args.out)

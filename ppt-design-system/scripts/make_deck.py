@@ -11,7 +11,6 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
@@ -19,6 +18,7 @@ from jsonschema import ValidationError
 from PIL import Image
 
 from check_inherited_layout import effective_fonts, font_usage, verify_inherited_layout
+from visual_previews import verify_html_delivery
 from check_manuscript_copy import add_arguments as add_copy_arguments, native_font_declarations, report_copy, valid_sha
 from compile_story import compile_story
 from design_replay import check_plan, check_source, check_system, load, make_renderer, render, require, source_media, used_tokens
@@ -41,29 +41,6 @@ def snapshot(data):
 
 def save_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def verify_html_delivery(stage, node="node"):
-    """Keep rejected artifacts and the real browser report for diagnosis."""
-    result = None
-    try:
-        result = subprocess.run([node, str(HERE / "audit_replay.cjs"), str(stage / "replay.html")],
-                                capture_output=True, text=True, timeout=90)
-        report = json.loads(result.stdout)
-        require(isinstance(report, dict), "Browser audit did not return an object")
-        passed = result.returncode == 0 and report.get("passed") is True
-        if result.stderr.strip():
-            report["stderr"] = result.stderr.strip()
-    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
-        passed, report = False, {"passed": False, "error": str(error)}
-    if result is not None:
-        report["process_returncode"] = result.returncode
-        if result.stderr.strip():
-            report["stderr"] = result.stderr.strip()
-    save_json(stage / "replay-audit.json", report)
-    return {"status": "passed" if passed else "failed", "report": "replay-audit.json",
-            "replay_sha256": sha256((stage / "replay.html").read_bytes()).hexdigest(),
-            "scope": "Static replay layout/font checks; editor interaction, visual identity and native Office remain separate."}
 
 
 def font_evidence(stage, pages, substitutions, pptx):

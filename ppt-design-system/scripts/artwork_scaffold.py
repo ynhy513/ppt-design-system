@@ -3,8 +3,10 @@
 from collections import defaultdict
 from hashlib import sha256
 
+from PIL import Image
+
 from design_replay import require
-from source_artwork import MAX_ASSET_BYTES, MAX_ASSETS, clipped_box, inventory_from_scan, rank_artwork, scan_asset_path
+from source_artwork import MAX_ASSET_BYTES, MAX_ASSETS, visible_box, inventory_from_scan, rank_artwork, scan_asset_path
 
 
 def asset_summary(row, reason):
@@ -37,24 +39,47 @@ def scaffold_artwork(catalog, manifest, scan_assets, out_assets):
         elif not row["max_area"]:
             skipped.append(asset_summary(row, "no-visible-bounds"))
         else:
+            if row["mime"] != "image/svg+xml":
+                with Image.open(scan_asset_path(scan_assets, row["file"])) as image:
+                    if image.width * image.height > 16_000_000 or getattr(image, "is_animated", False):
+                        skipped.append(asset_summary(row, "unsupported-replay-raster"))
+                        continue
             candidates.append(row)
-    cover = min((row for row in candidates if row["cover_area"]),
-                key=lambda row: -row["cover_area"], default=None)
-    if cover:
-        candidates.remove(cover)
-        candidates.insert(0, cover)
+    objects = catalog["objects"]
+    boxes = {key: visible_box(obj) for key, obj in objects.items()}
+    cover_options = defaultdict(list)
+    for row in candidates:
+        for key in row["occurrences"]:
+            if objects[key]["page"] == 1 and boxes[key]:
+                cover_options[key].append(row)
+    cover_objects = sorted(cover_options, key=lambda key: (-boxes[key][2] * boxes[key][3], key))[:8]
+    # Give each chosen position one registered representation before spending slots on alternatives.
+    cover = {}
+    for key in cover_objects:
+        row = min(cover_options[key], key=lambda r: measured[key].index(r["occurrences"][key]))
+        cover[row["id"]] = row
+    for key in cover_objects:
+        for row in cover_options[key]:
+            if len(cover) < 8:
+                cover.setdefault(row["id"], row)
+    remaining = []
+    for row in candidates:
+        if row["id"] in cover:
+            continue
+        if row["cover_area"] and row["page_count"] == 1:
+            skipped.append(asset_summary(row, "over-cover-limit"))
+        else:
+            remaining.append(row)
+    candidates = list(cover.values()) + remaining
     selected = candidates[:MAX_ASSETS]
     skipped.extend(asset_summary(row, "over-selection-limit") for row in candidates[MAX_ASSETS:])
 
-    objects = catalog["objects"]
     pptx = catalog["source_kind"] == "pptx"
     fixed, evidence, patterns = {}, {}, {}
     rows_by_object = defaultdict(list)
     by_page = defaultdict(list)
-    boxes = {}
     for identifier, obj in objects.items():
         by_page[obj["page"]].append(identifier)
-        boxes[identifier] = clipped_box(obj.get("slide_bounds", obj.get("bounds", ())))
 
     def evidence_for(identifier):
         obj = objects[identifier]
@@ -68,7 +93,8 @@ def scaffold_artwork(catalog, manifest, scan_assets, out_assets):
     out_assets.mkdir()
     for row in selected:
         for identifier in row["occurrences"]:
-            rows_by_object[identifier].append(row)
+            if catalog["objects"][identifier]["page"] != 1 or (row["id"] in cover and identifier in cover_objects):
+                rows_by_object[identifier].append(row)
         anchor = next(identifier for identifier in row["occurrences"] if boxes[identifier])
         source_file = scan_asset_path(scan_assets, row["file"])
         data = source_file.read_bytes()
@@ -113,6 +139,8 @@ def scaffold_artwork(catalog, manifest, scan_assets, out_assets):
                 if rows or is_text(identifier):
                     omitted.append({"object_id": identifier, "reason": "no-visible-bounds"})
                 continue
+            if page == 1 and identifier not in cover_objects and measured.get(identifier):
+                omitted.append({"object_id": identifier, "reason": "image-not-selected"})
             if rows:
                 # Office may provide multiple representations of one image; draw the first native Web match.
                 asset = min(rows, key=lambda row: measured[identifier].index(row["occurrences"][identifier]))
@@ -149,7 +177,7 @@ def scaffold_artwork(catalog, manifest, scan_assets, out_assets):
                                "limitations": [] if pptx else ["PDF text lines follow image layers; review paint order."]})
     report = {
         "asset_selection": {"eligible_count": len(ranked), "max_assets": MAX_ASSETS, "max_asset_bytes": MAX_ASSET_BYTES,
-                            "selected": [asset_summary(row, "cover" if row is cover else "page-frequency") for row in selected],
+                            "selected": [asset_summary(row, "cover" if row["id"] in cover else "page-frequency") for row in selected],
                             "skipped": skipped},
         "representative_pages": representative,
     }

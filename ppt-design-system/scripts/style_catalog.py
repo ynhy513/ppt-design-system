@@ -100,6 +100,9 @@ def catalog(source, *, asset_objects=None, assets_out=None):
                 "kind": shape.shape_type.name if shape.shape_type is not None else "UNKNOWN",
                 "bounds": frame, "rotation": shape.rotation, "tokens": list(dict.fromkeys(references)),
             }
+            hidden = shape._element.xpath("./*/p:cNvPr/@hidden")
+            if hidden in (["1"], ["true"]) or (parent and objects[parent].get("hidden")):
+                objects[identifier]["hidden"] = True
             if shape.has_text_frame:
                 objects[identifier]["has_text"] = bool(shape.text.strip())
             if transform:
@@ -140,7 +143,7 @@ def catalog(source, *, asset_objects=None, assets_out=None):
         requested = selected if asset_objects is None else asset_objects
         export_assets(fingerprint, objects, requested, selected, assets_out)
     return {"version": 1, "source_sha256": fingerprint, "pages": len(deck.slides),
-            "objects": objects, "tokens": tokens, "surfaces": surfaces}
+            "objects": objects, "tokens": tokens, "surfaces": surfaces, "slide_width_pt": deck.slide_width.pt}
 
 
 def export_assets(fingerprint, objects, requested, selected, destination):

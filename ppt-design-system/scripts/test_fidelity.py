@@ -215,6 +215,14 @@ def test_substituted_font_reaches_browser_and_native_run(tmp_path, browser):
     system["patterns"]["cover"]["layers"][0]["box"] = [8, 32, 10, 2]
     save_json(path, system)
     success, out, _ = produce(tmp_path, args, "substitution-overflow")
+    audit = load(out / "replay-audit.json")
+    desktop, phone = audit["checks"]
+    png = out / "previews/slide-01.png"
+    assert digest(png) == desktop["screenshots"]["cover"] and not phone["screenshots"]
+    verification = load(out / "make-report.json")["html_layout_verification"]
+    with Image.open(out / verification["previews"]["overview"]) as overview:
+        overview.load()
+    assert verification["previews"]["slides"] == ["previews/slide-01.png"]
     assert not success and any("text exceeds its slot" in issue for check in load(out / "replay-audit.json")["checks"]
                                for issue in check["issues"])
 

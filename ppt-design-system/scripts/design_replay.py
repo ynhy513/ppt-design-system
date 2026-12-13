@@ -389,13 +389,16 @@ def make_renderer(system, assets, original_media, *, asset_resolver=None, editab
         else:
             label = "background" if backdrop else "image"
             require(fingerprint == expected_sha256, f"Approved {label} SHA-256 does not match: {name}")
-        with Image.open(BytesIO(data)) as im:
-            require(im.format in {"PNG", "JPEG", "WEBP"} and im.width * im.height <= 16_000_000
-                    and not getattr(im, "is_animated", False), f"Unsupported raster asset: {name}")
-            if backdrop:
-                require(im.width * 9 == im.height * 16, f"Background must fill the 16:9 canvas: {name}")
-            mime = Image.MIME[im.format]
-            im.verify()
+        if expected_sha256 and not backdrop and path.suffix.lower() == ".svg":
+            mime = "image/svg+xml"
+        else:
+            with Image.open(BytesIO(data)) as im:
+                require(im.format in {"PNG", "JPEG", "WEBP"} and im.width * im.height <= 16_000_000
+                        and not getattr(im, "is_animated", False), f"Unsupported raster asset: {name}")
+                if backdrop:
+                    require(im.width * 9 == im.height * 16, f"Background must fill the 16:9 canvas: {name}")
+                mime = Image.MIME[im.format]
+                im.verify()
         asset_hashes[name] = fingerprint
         return f"data:{mime};base64,{b64encode(data).decode()}"
 
@@ -595,14 +598,24 @@ def style_guide(system):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("system", type=Path)
-    parser.add_argument("plan", type=Path)
+    parser.add_argument("plan", type=Path, nargs="?")
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
     parser.add_argument("--source", type=Path, help="Verify the original file and evidence addresses")
     parser.add_argument("--assets", type=Path, help="Root for replacement raster assets")
     args = parser.parse_args()
     try:
+        baseline = args.system.is_dir() and args.plan is None
+        if baseline:
+            directory = args.system
+            args.system = directory / "design-system.draft.json"
+            args.plan = directory / "baseline-plan.json"
+            args.assets = args.assets or directory / "assets"
+        require(args.plan is not None, "Supply a page plan or a scaffold directory")
         system, plan = load(args.system), load(args.plan)
         contracts = check_system(system)
+        if baseline:
+            from compile_story import check_grammar
+            check_grammar(system, load(directory / "element-catalog.json"), load(directory / "style-grammar.draft.json"), contracts)
         pages = check_plan(plan, system, contracts)
         if args.source:
             check_source(system, args.source)
@@ -642,6 +655,13 @@ def main():
         (args.out / "STYLE.md").write_text(style_guide(system), encoding="utf-8")
         (args.out / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
                                                encoding="utf-8")
+        from visual_previews import verify_html_delivery
+        if baseline:
+            receipt["status"] = "draft"
+        receipt["html_layout_verification"] = verify_html_delivery(args.out)
+        (args.out / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        require(receipt["html_layout_verification"]["status"] == "passed",
+                f"Browser verification failed. See {args.out / 'replay-audit.json'}")
     except (ValueError, ValidationError, OSError) as exc:
         parser.exit(2, f"Replay rejected: {exc}\n")
 
