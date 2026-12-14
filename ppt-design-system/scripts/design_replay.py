@@ -227,14 +227,25 @@ def check_system(system):
     fixed_assets = system.get("fixed_assets", {})
     require(not fixed_assets or system["source"]["kind"] in {"pptx", "pdf"}, "Fixed images require a PPTX or PDF source")
     for key, asset in fixed_assets.items():
-        ref = evidence.get(asset["evidence"])
+        evidence_id = asset["evidence"]
+        ref = evidence.get(evidence_id)
         if system["source"]["kind"] == "pptx":
-            require(ref and len(ref.get("objects", [])) == 1, f"Fixed image requires one source object: {key}")
+            if not ref or len(ref.get("objects", [])) != 1:
+                record = ref or {}
+                raise ValueError(
+                    f"Fixed image requires one source object: {key} (fixed_assets/{key}/evidence"
+                    f" -> evidence/{evidence_id}{' (missing)' if ref is None else ''}), "
+                    f"objects={record.get('objects', 'missing')}, catalog_refs={record.get('catalog_refs', 'missing')}. "
+                    "Keep the scaffold source-p*-o* evidence for one source image object. Cite text separately."
+                )
         else:
             require(ref and ref.get("catalog_refs") and "source_sha256" not in asset,
                     f"Fixed PDF image requires catalog evidence: {key}")
     token_keys = {f"{group}.{name}" for group, items in system["tokens"].items() for name in items}
-    require(system["token_rules"].keys() == token_keys, "Every token needs exactly one provenance rule")
+    rule_keys = system["token_rules"].keys()
+    if rule_keys != token_keys:
+        raise ValueError(f"Every token needs exactly one provenance rule: missing token_rules keys={sorted(token_keys - rule_keys)}, "
+                         f"extra keys={sorted(rule_keys - token_keys)}")
     for name, rule in system["token_rules"].items():
         require(rule in rules, f"Unknown token rule on {name}")
     motif_slots = {name: check_layers(layers, system, path=f"motifs/{name}")[1]

@@ -188,19 +188,28 @@ def validate_pack(names, read, *, source=None, report=None):
     errors += [f"Asset is not listed in the manifest: {name}" for name in sorted(names - required)
                if name.startswith("assets/") and name[7:] not in declared]
 
-    def check_reference(asset):
+    def check_reference(asset, path, object_ids, hint=""):
+        ids = ", ".join(sorted(object_ids)) or "missing"
+        context = f"({path}, evidence/{asset['evidence']}, object_id={ids}){hint}"
         if asset["file"] not in source_files or declared[asset["file"]] != asset["sha256"]:
-            errors.append(f"Design asset has no matching manifest entry: {asset['file']}")
+            errors.append(f"Design asset has no matching manifest entry: {asset['file']} {context}")
+        return context
 
-    for family in system["families"].values():
+    for name, family in system["families"].items():
         if "backdrop" in family:
-            check_reference(family["backdrop"])
+            backdrop = family["backdrop"]
+            refs = evidence_objects(system["evidence"][backdrop["evidence"]])
+            check_reference(backdrop, f"families/{name}/backdrop", refs)
     fixed_sources = {}
+    hint = (f". Keep the corresponding original object record in the scaffold-exported {MANIFEST} "
+            "when editing the manifest and verify its source hash.")
     for asset_id, asset in system.get("fixed_assets", {}).items():
-        check_reference(asset)
         evidence = system["evidence"][asset["evidence"]]
+        path = f"fixed_assets/{asset_id}"
         if kind == "pdf":
             refs = evidence_objects(evidence)
+            check_reference(asset, path, refs, f". Check the matching original or derivative entry in {MANIFEST}. "
+                            "For a derivative, verify its file, sha256 and catalog links (sources or evidence).")
             native = {ref for ref in refs if any(
                 m["file"] == asset["file"] and m["sha256"] == asset["sha256"]
                 and WEB_IMAGES.get(Path(m["file"]).suffix.lower()) == m["mime"] and not m.get("needs_context")
@@ -213,9 +222,10 @@ def validate_pack(names, read, *, source=None, report=None):
                 errors.append(f"Fixed PDF derivative has no catalog source link: {asset['file']} (or register its Web original)")
             continue
         object_id = f"p{evidence['page']}-o{evidence['objects'][0]}"
+        context = check_reference(asset, path, [object_id], hint)
         source_hash = asset.get("source_sha256", asset["sha256"])
         if source_hash not in {m["sha256"] for m in originals.get(object_id, [])}:
-            errors.append(f"Fixed asset source hash is not registered: {asset['file']}/{object_id}")
+            errors.append(f"Fixed asset source hash is not registered: {asset['file']}/{object_id} {context}")
         if "source_sha256" in asset and object_id not in derivatives.get(asset["file"], set()):
             errors.append(f"Fixed derivative has no source link: {asset['file']}/{object_id}")
         fixed_sources[asset_id] = {(object_id, source_hash)}
