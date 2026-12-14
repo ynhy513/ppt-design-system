@@ -1,0 +1,356 @@
+{
+  "version": 1,
+  "original_sha256": "1e83d0a724618886eb685ecaade4a6450963ef8d44335f79dc0c032d05aeaf2c",
+  "fragments": [
+    {
+      "id": "f1",
+      "start": 0,
+      "end": 32
+    },
+    {
+      "id": "f2",
+      "start": 33,
+      "end": 37
+    },
+    {
+      "id": "f3",
+      "start": 38,
+      "end": 42
+    },
+    {
+      "id": "f4",
+      "start": 43,
+      "end": 48
+    },
+    {
+      "id": "f5",
+      "start": 49,
+      "end": 60
+    },
+    {
+      "id": "f6",
+      "start": 61,
+      "end": 63
+    },
+    {
+      "id": "f7",
+      "start": 64,
+      "end": 66
+    },
+    {
+      "id": "f8",
+      "start": 67,
+      "end": 69
+    },
+    {
+      "id": "f9",
+      "start": 70,
+      "end": 76
+    },
+    {
+      "id": "f10",
+      "start": 78,
+      "end": 101
+    },
+    {
+      "id": "f11",
+      "start": 102,
+      "end": 103
+    },
+    {
+      "id": "f12",
+      "start": 104,
+      "end": 105
+    },
+    {
+      "id": "f13",
+      "start": 106,
+      "end": 107
+    },
+    {
+      "id": "f14",
+      "start": 108,
+      "end": 119
+    },
+    {
+      "id": "f15",
+      "start": 120,
+      "end": 122
+    },
+    {
+      "id": "f16",
+      "start": 123,
+      "end": 125
+    },
+    {
+      "id": "f17",
+      "start": 126,
+      "end": 128
+    },
+    {
+      "id": "f18",
+      "start": 129,
+      "end": 135
+    },
+    {
+      "id": "f19",
+      "start": 137,
+      "end": 165
+    },
+    {
+      "id": "f20",
+      "start": 166,
+      "end": 172
+    },
+    {
+      "id": "f21",
+      "start": 174,
+      "end": 185
+    },
+    {
+      "id": "f22",
+      "start": 186,
+      "end": 190
+    },
+    {
+      "id": "f23",
+      "start": 191,
+      "end": 193
+    },
+    {
+      "id": "f24",
+      "start": 194,
+      "end": 198
+    },
+    {
+      "id": "f25",
+      "start": 199,
+      "end": 201
+    },
+    {
+      "id": "f26",
+      "start": 202,
+      "end": 207
+    },
+    {
+      "id": "f27",
+      "start": 208,
+      "end": 210
+    }
+  ],
+  "targets": [
+    {
+      "path": "/chapters/0/fields/title",
+      "origin": "source",
+      "fragments": [
+        "f1"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/categories/0",
+      "origin": "source",
+      "fragments": [
+        "f2"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/categories/1",
+      "origin": "source",
+      "fragments": [
+        "f3"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/categories/2",
+      "origin": "source",
+      "fragments": [
+        "f4"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/series/0/name",
+      "origin": "source",
+      "fragments": [
+        "f5"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/series/0/values/0",
+      "origin": "source",
+      "fragments": [
+        "f6"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/series/0/values/1",
+      "origin": "source",
+      "fragments": [
+        "f7"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/series/0/values/2",
+      "origin": "source",
+      "fragments": [
+        "f8"
+      ]
+    },
+    {
+      "path": "/chapters/0/fields/data",
+      "data_path": "/unit",
+      "origin": "source",
+      "fragments": [
+        "f9"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/title",
+      "origin": "source",
+      "fragments": [
+        "f10"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/categories/0",
+      "origin": "source",
+      "fragments": [
+        "f11"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/categories/1",
+      "origin": "source",
+      "fragments": [
+        "f12"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/categories/2",
+      "origin": "source",
+      "fragments": [
+        "f13"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/series/0/name",
+      "origin": "source",
+      "fragments": [
+        "f14"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/series/0/values/0",
+      "origin": "source",
+      "fragments": [
+        "f15"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/series/0/values/1",
+      "origin": "source",
+      "fragments": [
+        "f16"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/series/0/values/2",
+      "origin": "source",
+      "fragments": [
+        "f17"
+      ]
+    },
+    {
+      "path": "/chapters/1/fields/data",
+      "data_path": "/unit",
+      "origin": "source",
+      "fragments": [
+        "f18"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/title",
+      "origin": "source",
+      "fragments": [
+        "f19"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/headers/0",
+      "origin": "source",
+      "fragments": [
+        "f20"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/headers/1",
+      "origin": "source",
+      "fragments": [
+        "f21"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/0/0",
+      "origin": "source",
+      "fragments": [
+        "f22"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/0/1",
+      "origin": "source",
+      "fragments": [
+        "f23"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/1/0",
+      "origin": "source",
+      "fragments": [
+        "f24"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/1/1",
+      "origin": "source",
+      "fragments": [
+        "f25"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/2/0",
+      "origin": "source",
+      "fragments": [
+        "f26"
+      ]
+    },
+    {
+      "path": "/chapters/2/fields/data",
+      "data_path": "/rows/2/1",
+      "origin": "source",
+      "fragments": [
+        "f27"
+      ]
+    }
+  ]
+}

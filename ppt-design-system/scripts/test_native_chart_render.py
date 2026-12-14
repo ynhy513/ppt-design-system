@@ -1,10 +1,9 @@
-"""Optional renderer integration: skip when LibreOffice/pdfplumber are unavailable."""
+"""LibreOffice renderer integration for native text and editable charts."""
 import json
 from pathlib import Path
-import shutil
-import subprocess
+from visual_previews import convert_pptx
 
-import pytest
+import pdfplumber
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 
@@ -12,10 +11,6 @@ from native_deck import write_pptx
 
 
 def test_native_text_anchors_in_real_render(tmp_path):
-    pdfplumber = pytest.importorskip('pdfplumber')
-    executable = shutil.which('soffice')
-    if executable is None:
-        pytest.skip('LibreOffice is unavailable; native anchors remain unverified')
     layers = [dict(kind='text', id=anchor, value=anchor.title()+' anchor\nSecond line', box=[3+i*32,20,28,60],
                    type='body', ink='ink', align='left', vertical_align=anchor)
               for i, anchor in enumerate(['top','middle','bottom'])]
@@ -24,8 +19,7 @@ def test_native_text_anchors_in_real_render(tmp_path):
         'families': {'main': {}}, 'patterns': {'anchors': {'family': 'main', 'background': 'paper', 'layers': layers}}}
     output = tmp_path/'anchors.pptx'
     write_pptx(system, [{'id': 'p1', 'pattern': 'anchors', 'slots': {}}], {}, None, output)
-    subprocess.run([executable, '--headless', '--convert-to', 'pdf', '--outdir', str(tmp_path), str(output)],
-                   check=True, capture_output=True, timeout=90)
+    convert_pptx(output, tmp_path)
     with pdfplumber.open(output.with_suffix('.pdf')) as pdf:
         words = pdf.pages[0].extract_words()
         tops = [next(w['top'] for w in words if w['text'] == name) for name in ['Top','Middle','Bottom']]
@@ -36,10 +30,6 @@ def test_native_text_anchors_in_real_render(tmp_path):
 
 
 def test_native_chart_render_and_data_edit(tmp_path):
-    pdfplumber = pytest.importorskip('pdfplumber')
-    executable = shutil.which('soffice')
-    if executable is None:
-        pytest.skip('LibreOffice is not installed; native visual compatibility remains unverified')
     data = {'categories': ['Focus', 'Studio', 'Meeting', 'Workshop'], 'series': [
         {'name': 'Requests', 'values': [48, 64, 88, 72]}, {'name': 'Bookings', 'values': [30, 45, 44, 56]}], 'unit': 'requests'}
     system = {'tokens': {'colors': {'paper': '#FFFFFF', 'ink': '#202020', 'accent': '#F76902', 'rule': '#CCCCCC'},
@@ -55,9 +45,7 @@ def test_native_chart_render_and_data_edit(tmp_path):
     write_pptx(system, [{'id': kind, 'pattern': kind, 'slots': {'data': json.dumps(d)}}
                          for kind, d in [('bar', data), ('line', trend)]], {}, None, output)
     def convert(path):
-        subprocess.run([executable, '--headless', '--convert-to', 'pdf', '--outdir', str(tmp_path), str(path)],
-                       check=True, capture_output=True, text=True, timeout=90)
-        return pdfplumber.open(path.with_suffix('.pdf'))
+        return pdfplumber.open(convert_pptx(path, tmp_path))
     with convert(output) as pdf:
         words = pdf.pages[0].extract_words()
         exact = lambda text: [w for w in words if w['text'] == text]

@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "source_sha256": "d2d34d160bfebd306f002df2842b5abd598277a7176078581a01de41547378b1",
+  "elements": {
+    "headline": {
+      "kind": "type",
+      "status": "inherited",
+      "family": "main",
+      "objects": [
+        "p1-o1"
+      ],
+      "tokens": [
+        "sans-headline"
+      ],
+      "relations": [
+        "comparison",
+        "trend",
+        "lookup"
+      ],
+      "use": "Name the exhibit."
+    },
+    "data": {
+      "kind": "component",
+      "status": "inherited",
+      "family": "main",
+      "objects": [
+        "p1-o2"
+      ],
+      "tokens": [
+        "exhibit-role"
+      ],
+      "relations": [
+        "comparison",
+        "trend",
+        "lookup"
+      ],
+      "use": "Use the native exhibit specified for the relationship."
+    }
+  },
+  "recipes": {
+    "comparison": {
+      "pattern": "bar",
+      "relation": "comparison",
+      "focus": "data",
+      "density": "low",
+      "weight": "high",
+      "layout": "One headline over one native exhibit.",
+      "use_elements": {
+        "headline": [
+          "headline"
+        ],
+        "data": [
+          "data"
+        ]
+      },
+      "fields": {
+        "title": "title",
+        "data": "data"
+      },
+      "items": [],
+      "limits": {
+        "title": 50,
+        "data": 400
+      }
+    },
+    "trend": {
+      "pattern": "line",
+      "relation": "trend",
+      "focus": "data",
+      "density": "low",
+      "weight": "high",
+      "layout": "One headline over one native exhibit.",
+      "use_elements": {
+        "headline": [
+          "headline"
+        ],
+        "data": [
+          "data"
+        ]
+      },
+      "fields": {
+        "title": "title",
+        "data": "data"
+      },
+      "items": [],
+      "limits": {
+        "title": 50,
+        "data": 400
+      }
+    },
+    "lookup": {
+      "pattern": "table",
+      "relation": "lookup",
+      "focus": "data",
+      "density": "low",
+      "weight": "high",
+      "layout": "One headline over one native exhibit.",
+      "use_elements": {
+        "headline": [
+          "headline"
+        ],
+        "data": [
+          "data"
+        ]
+      },
+      "fields": {
+        "title": "title",
+        "data": "data"
+      },
+      "items": [],
+      "limits": {
+        "title": 50,
+        "data": 400
+      }
+    }
+  }
+}

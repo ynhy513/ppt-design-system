@@ -1,13 +1,16 @@
-/* Check actual Chromium output without loading the network or writing screenshots. */
+/* Check actual Chromium output using the desktop screenshot bytes for both hashes and previews. */
 const { createHash } = require('node:crypto');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { checkRenderedInheritance, checkRenderedText, checkRenderedFonts, readOptionalReport, checkFixedAssets, readFixedAssetRequirements } = require('./replay_inheritance.cjs');
+const checkDecorations = require('./replay_decorations.cjs');
 
 async function main() {
   const input = process.argv[2];
-  if (!input || process.argv.length !== 3) {
-    throw new Error('Usage: node audit_replay.cjs /path/to/replay.html');
+  const directory = process.argv[3] === '--screenshots-dir' && process.argv[4];
+  if (!input || !(process.argv.length === 3 || (directory && process.argv.length === 5))) {
+    throw new Error('Usage: node audit_replay.cjs /path/to/replay.html [--screenshots-dir DIR]');
   }
   const requiredAssets = readFixedAssetRequirements(input);
   const inheritance = readOptionalReport(input, 'inheritance-report.json');
@@ -49,8 +52,9 @@ async function main() {
           for (const vector of slide.querySelectorAll('svg.vector')) {
             const matrix = vector.getScreenCTM();
             const origin = new DOMPoint(0, 0).matrixTransform(matrix);
-            const end = new DOMPoint(1600, 900).matrixTransform(matrix);
             const box = vector.getBoundingClientRect();
+            const dimensions = vector.hasAttribute('viewBox') ? vector.viewBox.baseVal : box;
+            const end = new DOMPoint(dimensions.width, dimensions.height).matrixTransform(matrix);
             if (Math.max(Math.abs(origin.x - box.left), Math.abs(origin.y - box.top),
                          Math.abs(end.x - box.right), Math.abs(end.y - box.bottom)) > 1) {
               issues.push(`${slide.id}/${vector.dataset.layer}: vector and slot coordinates diverge`);
@@ -61,15 +65,18 @@ async function main() {
         return issues;
       });
       issues.push(...await checkRenderedText(pages, { collisions: true }));
+      issues.push(...await pages.evaluateAll(checkDecorations));
       issues.push(...await checkRenderedInheritance(pages, inheritance));
-      const fontReview = await checkRenderedFonts(page);
+      const fontReview = await checkRenderedFonts(page, inheritance.font_substitutions || []);
       issues.push(...fontReview.issues);
       issues.push(...await checkFixedAssets(page, requiredAssets));
       const screenshots = {};
-      if (!issues.length && width === 1200) {
-        for (const slide of await pages.all()) {
+      if (width === 1200 && (!issues.length || directory)) {
+        if (directory) mkdirSync(directory, { recursive: true });
+        for (const [index, slide] of (await pages.all()).entries()) {
           const id = await slide.getAttribute('id');
           const png = await slide.screenshot({ animations: 'disabled' });
+          if (directory) writeFileSync(resolve(directory, `slide-${String(index + 1).padStart(2, '0')}.png`), png);
           screenshots[id] = createHash('sha256').update(png).digest('hex');
         }
       }

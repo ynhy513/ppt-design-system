@@ -45,7 +45,7 @@ def catalog(source, *, asset_objects=None, assets_out=None):
         tokens[identifier] = {"kind": kind, "value": value}
         return identifier
 
-    def collect(shapes, page, theme, layout_by_index, master, parent=None):
+    def collect(shapes, page, theme, layout_by_index, master, parent=None, transform=None):
         for index, shape in enumerate(shapes):
             identifier = f"p{page}-o{shape.shape_id}"
             frame = bounds(shape, deck.slide_width, deck.slide_height)
@@ -100,8 +100,26 @@ def catalog(source, *, asset_objects=None, assets_out=None):
                 "kind": shape.shape_type.name if shape.shape_type is not None else "UNKNOWN",
                 "bounds": frame, "rotation": shape.rotation, "tokens": list(dict.fromkeys(references)),
             }
+            hidden = shape._element.xpath("./*/p:cNvPr/@hidden")
+            if hidden in (["1"], ["true"]) or (parent and objects[parent].get("hidden")):
+                objects[identifier]["hidden"] = True
+            if shape.has_text_frame:
+                objects[identifier]["has_text"] = bool(shape.text.strip())
+            if transform:
+                dx, dy, sx, sy = transform
+                x, y, w, h = frame
+                objects[identifier]["slide_bounds"] = [dx + x * sx, dy + y * sy, w * sx, h * sy]
             if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                collect(shape.shapes, page, theme, layout_by_index, master, identifier)
+                next_transform = transform
+                xfrm = shape._element.grpSpPr.xfrm
+                if xfrm is not None and xfrm.chOff is not None and xfrm.chExt is not None:
+                    dx, dy, sx, sy = transform or (0, 0, 1, 1)
+                    x, y, _, _ = frame
+                    gx = shape.width / xfrm.chExt.cx if xfrm.chExt.cx else 1
+                    gy = shape.height / xfrm.chExt.cy if xfrm.chExt.cy else 1
+                    next_transform = (dx + sx * (x - gx * xfrm.chOff.x / deck.slide_width),
+                                      dy + sy * (y - gy * xfrm.chOff.y / deck.slide_height), sx * gx, sy * gy)
+                collect(shape.shapes, page, theme, layout_by_index, master, identifier, next_transform)
 
     for page, slide in enumerate(deck.slides, 1):
         theme = theme_for(slide)
@@ -125,7 +143,7 @@ def catalog(source, *, asset_objects=None, assets_out=None):
         requested = selected if asset_objects is None else asset_objects
         export_assets(fingerprint, objects, requested, selected, assets_out)
     return {"version": 1, "source_sha256": fingerprint, "pages": len(deck.slides),
-            "objects": objects, "tokens": tokens, "surfaces": surfaces}
+            "objects": objects, "tokens": tokens, "surfaces": surfaces, "slide_width_pt": deck.slide_width.pt}
 
 
 def export_assets(fingerprint, objects, requested, selected, destination):

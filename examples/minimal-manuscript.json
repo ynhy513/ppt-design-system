@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "chapters": [
+    {
+      "id": "cover",
+      "relation": "opening",
+      "intent": "Open the review",
+      "fields": {"title": "Ready to review", "note": ""},
+      "items": []
+    }
+  ]
+}

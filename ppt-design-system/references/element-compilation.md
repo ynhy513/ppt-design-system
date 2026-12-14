@@ -38,13 +38,18 @@ PDF 中的角色可能全部由路径与裁切组组成，没有图片流。先�
 
 配方 `recipes` 将章节关系和可选 `variant` 绑定到设计包中的 `pattern`。每个图层可追到已评审元素。用 `fields`、`items` 和 `limits` 分配内容槽与容量。`layout` 写明第一眼落点、主次位置关系、对齐与偏移、图片任务或省略条件，并在 `pattern` 中实际落实。数字上限用于初筛，文字成像由浏览器检查。设计包负责实际位置、颜色、字阶及共享图形。
 
+编译器语法校验约束（`compile_story.py`）：
+- `elements.<name>.tokens` 中的每个 token ID 必须存在于 `element-catalog.json` 的 `tokens` 中，且挂在该元素列出的具体 `objects` 上。
+- `recipes.<name>.use_elements` 必须合力覆盖目标 `pattern.layers` 中的**全部顶层图层 ID**（包括所有装饰性 `box`、`line`、`curve`、`text`、`image`、`motif` 图层以及 `focus`；`kind: "background"` 对应空列表 `[]`）。
+- `recipes.<name>.limits` 的键名必须是 `design-system.json` 对应版式的**槽位 ID**（即 `recipes.<name>.fields` 与 `recipes.<name>.items[]` 映射后的目标槽位名），而不是文稿里 `fields` 或 `items` 的字段名。
+
 ## 3. 读稿、匹配和延展
 
 生产复用的输入是原文与设计包，输出是独立的 `storyboard.json` 和 `compile-report.json`。设计包中的 `STYLE.md` 供人和 AI 理解设计语言，`element-catalog.json` 记录证据，`style-grammar.json` 管匹配，`design-system.json` 管渲染。生产用素材放在本次素材根目录，保留来源包的原始路径和指纹。
 
 先把原文整理成章节语义。每章包含 `id`、`intent`、`relation`、`fields`、`items`，需要时加 `variant`。稿件顶层为 `version` 和 `chapters`，跨页节奏已经评审时加 `sequence`。关系来自章节要表达的判断，例如反馈闭环、同级并列、逐行对应、递进或监测。稿件保留要入页的文字及顺序，版式和图层 ID 由配方管理。
 
-编译器按关系、变体、字段、项数、容量和序列匹配。全部章节都有唯一匹配时才写分镜。缺口报告区分没有该关系的配方、已有配方不满足约束、存在多个候选，并保留受影响的内容和可复用元素。
+编译器按关系、变体、字段、项数、容量和序列匹配。全部章节都有唯一匹配时才写分镜。缺口报告区分没有该关系的配方、已有配方不满足约束、存在多个候选，并保留受影响的内容和可复用元素。对齐时应核对源槽位的实际角色与实测行数容量，不能只看字符上限（例如短箭头标签不是正文容器）。已确认内容只整理一次并确保每个内容 ID 按叙事顺序使用一次；编译失败时先通读 `compile-report.json` 再修正映射，不要追加重复的兜底页；拆页后仍须用相同内容和继承字阶复测密度与容纳效果。
 
 ### 从自然语言识别关系
 

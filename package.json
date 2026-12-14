@@ -1,0 +1,5 @@
+{
+  "name": "ppt-design-system-checks",
+  "private": true,
+  "devDependencies": {"playwright": "1.65.2"}
+}

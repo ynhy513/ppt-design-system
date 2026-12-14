@@ -19,7 +19,7 @@ function reviewRenderedInheritance(slides, inheritance) {
           issues.push(`${slide.id}/${required.layer}: required visual ${required.id} is missing or invisible`);
       }
       if (review?.background) {
-        const channels = review.background.slice(1).match(/../g).map(value => parseInt(value, 16));
+        const channels = review.background.slice(1,7).match(/../g).map(value => parseInt(value, 16));
         const expected = `rgb(${channels.join(', ')})`;
         const actual = getComputedStyle(slide).backgroundColor;
         if (actual !== expected) issues.push(`${slide.id}: expected background ${review.background}, got ${actual}`);
@@ -32,6 +32,7 @@ function reviewRenderedInheritance(slides, inheritance) {
       for (const [name, binding] of Object.entries(bindings)) {
         const target = binding.target || name;
         const layer = [...slide.children].find(e => e.dataset.layer === target);
+        if ((!layer || layer.hidden) && review?.empty_slots?.[slide.id]?.includes(target)) continue;
         if (!layer) {
           issues.push(`${slide.id}/${target}: reviewed layer is missing`);
           continue;
@@ -187,7 +188,7 @@ function reviewRenderedText(slides, collisions = true) {
         }
         glyphs.push({ name, lines });
       }
-      for (const layer of slide.querySelectorAll('.data-layer')) {
+      for (const layer of slide.querySelectorAll('.data-layer:not([hidden])')) {
         const box=layer.getBoundingClientRect();
         if (collisions && glyphs.some(g => g.lines.some(a =>
             Math.min(a.right,box.right)-Math.max(a.left,box.left)>1 &&

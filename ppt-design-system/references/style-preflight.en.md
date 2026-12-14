@@ -42,7 +42,7 @@ For `research.status:"user-waived"`, add `research.waiver:{authority:"user", sco
 ```bash
 python ppt-design-system/scripts/check_style_selection.py project/style-selection.json \
   --request project/style-request.txt
-python ppt-design-system/scripts/make_deck.py production-pack confirmed-manuscript.json \
+python ppt-design-system/scripts/make_deck.py production-pack manuscript.json \
   --style-request project/style-request.txt --style-selection project/style-selection.json \
   --assets project/assets --out project/deck
 ```

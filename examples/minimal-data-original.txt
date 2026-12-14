@@ -1,0 +1,15 @@
+Example: Week 3 orders by region
+West East North
+Order count
+24 18 12 orders
+
+Example: Orders by week
+1 2 3
+Order count
+30 42 54 orders
+
+Example: Week 3 order detail
+Region  Order count
+West 24
+East 18
+North 12

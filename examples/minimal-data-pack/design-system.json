@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "source": {
+    "kind": "markdown",
+    "sha256": "d2d34d160bfebd306f002df2842b5abd598277a7176078581a01de41547378b1",
+    "pages": 1
+  },
+  "primary_family": "main",
+  "families": {
+    "main": {
+      "scope": "primary",
+      "pages": [
+        1
+      ],
+      "reason": "One written source for the three compositions."
+    }
+  },
+  "evidence": {
+    "canvas": {
+      "page": 1,
+      "region": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "catalog_refs": [
+        "p1-o1"
+      ],
+      "finding": "Lines 3–6 define the white canvas, palette, typography and headline.",
+      "lines": [
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    "exhibits": {
+      "page": 1,
+      "region": [
+        0,
+        0,
+        100,
+        100
+      ],
+      "catalog_refs": [
+        "p1-o2"
+      ],
+      "finding": "Lines 8–11 define the chart and table types and example labeling.",
+      "lines": [
+        8,
+        9,
+        10,
+        11
+      ]
+    }
+  },
+  "rules": {
+    "canvas": {
+      "kind": "observed",
+      "policy": "locked",
+      "statement": "Use the source palette and sans-serif on a white 16:9 canvas.",
+      "evidence": [
+        "canvas"
+      ]
+    },
+    "proportions": {
+      "kind": "inferred",
+      "policy": "variant",
+      "statement": "Give the left-aligned headline visual priority and reserve most of the slide for data.",
+      "evidence": [
+        "canvas"
+      ]
+    },
+    "native-data": {
+      "kind": "observed",
+      "policy": "locked",
+      "statement": "Use zero-based bars for comparisons, a line for a weekly trend and a table for lookup.",
+      "evidence": [
+        "exhibits"
+      ]
+    }
+  },
+  "tokens": {
+    "colors": {
+      "paper": "#FFFFFF",
+      "ink": "#242628",
+      "series": "#743F9E",
+      "divider": "#ADB2B5",
+      "header": "#EDF0F0"
+    },
+    "type": {
+      "headline": {
+        "font": "sans-serif",
+        "size": 3.5,
+        "weight": 700,
+        "leading": 1.2
+      },
+      "data": {
+        "font": "sans-serif",
+        "size": 1.65,
+        "weight": 400,
+        "leading": 1.2
+      }
+    },
+    "radii": {},
+    "strokes": {
+      "fine": 1.5
+    }
+  },
+  "token_rules": {
+    "colors.paper": "canvas",
+    "colors.ink": "canvas",
+    "colors.series": "canvas",
+    "colors.divider": "canvas",
+    "colors.header": "canvas",
+    "type.headline": "proportions",
+    "type.data": "proportions",
+    "strokes.fine": "proportions"
+  },
+  "motifs": {},
+  "patterns": {
+    "bar": {
+      "family": "main",
+      "role": "comparison",
+      "reason": "The source describes this relationship.",
+      "rules": [
+        "canvas",
+        "proportions",
+        "native-data"
+      ],
+      "background": "paper",
+      "layers": [
+        {
+          "id": "headline",
+          "kind": "text",
+          "slot": "title",
+          "box": [
+            8,
+            9,
+            84,
+            13
+          ],
+          "ink": "ink",
+          "type": "headline",
+          "align": "left"
+        },
+        {
+          "id": "data",
+          "kind": "chart",
+          "slot": "data",
+          "box": [
+            8,
+            27,
+            84,
+            61
+          ],
+          "type": "data",
+          "ink": "ink",
+          "fill": "paper",
+          "stroke": "divider",
+          "weight": "fine",
+          "chart_type": "bar",
+          "palette": [
+            "series"
+          ]
+        }
+      ]
+    },
+    "line": {
+      "family": "main",
+      "role": "trend",
+      "reason": "The source describes this relationship.",
+      "rules": [
+        "canvas",
+        "proportions",
+        "native-data"
+      ],
+      "background": "paper",
+      "layers": [
+        {
+          "id": "headline",
+          "kind": "text",
+          "slot": "title",
+          "box": [
+            8,
+            9,
+            84,
+            13
+          ],
+          "ink": "ink",
+          "type": "headline",
+          "align": "left"
+        },
+        {
+          "id": "data",
+          "kind": "chart",
+          "slot": "data",
+          "box": [
+            8,
+            27,
+            84,
+            61
+          ],
+          "type": "data",
+          "ink": "ink",
+          "fill": "paper",
+          "stroke": "divider",
+          "weight": "fine",
+          "chart_type": "line",
+          "palette": [
+            "series"
+          ]
+        }
+      ]
+    },
+    "table": {
+      "family": "main",
+      "role": "lookup",
+      "reason": "The source describes this relationship.",
+      "rules": [
+        "canvas",
+        "proportions",
+        "native-data"
+      ],
+      "background": "paper",
+      "layers": [
+        {
+          "id": "headline",
+          "kind": "text",
+          "slot": "title",
+          "box": [
+            8,
+            9,
+            84,
+            13
+          ],
+          "ink": "ink",
+          "type": "headline",
+          "align": "left"
+        },
+        {
+          "id": "data",
+          "kind": "table",
+          "slot": "data",
+          "box": [
+            8,
+            27,
+            84,
+            48
+          ],
+          "type": "data",
+          "ink": "ink",
+          "fill": "paper",
+          "stroke": "divider",
+          "weight": "fine",
+          "header_fill": "header"
+        }
+      ]
+    }
+  }
+}

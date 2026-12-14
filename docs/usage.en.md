@@ -32,7 +32,7 @@ Provide the reference and intended uses. Name any chapter color, layout feature 
 
 > Use $ppt-design-system to extract this reference. My future internal reviews need a two-way comparison and staged actions with acceptance criteria. List separately reusable assets, component coverage and missing layouts, then deliver a reviewed design-pack ZIP.
 
-Review the asset inventory and representative pages. Decide which artwork stays fixed and which imagery changes with the story. PPTX scanning reads native objects and embedded media; PDF scanning records obtainable image streams. Screenshots support visible observation and reconstruction, while independent layers and exact font identity may need other evidence. [Extraction commands](../ppt-design-system/references/workflow.en.md#automatic-asset-inventory-and-component-coverage)
+Review the asset inventory and representative pages. Decide which artwork stays fixed and which imagery changes with the story. PPTX scanning reads native objects and embedded media; PDF scanning records obtainable image streams. After `extract_review.py scan`, `extract_review.py scaffold` can generate a draft pack skeleton (`design-system.draft.json`, `style-grammar.draft.json`) without inferring layouts, and `examples/minimal-pack/` provides a minimal valid reference. Screenshots support visible observation and reconstruction, while independent layers and exact font identity may need other evidence. [Extraction commands](../ppt-design-system/references/workflow.en.md#automatic-asset-inventory-and-component-coverage)
 
 ### Start with a Markdown specification
 
@@ -48,11 +48,11 @@ Provide the pack ZIP and new copy, either page by page or as prose. Mark facts, 
 
 > Use this pack to make a page storyboard. For each page, state the content relationship, chosen layout and rationale. If capacity or structure does not fit, explain whether to change layout, split a page or extend a component.
 
-Check whether the titles form a coherent story and whether comparisons, sequences and causal claims use appropriate relationships. Fill a gap in a production copy before making the deck. [Matching and extensions](../ppt-design-system/references/element-compilation.en.md#3-read-match-and-extend)
+Check whether the titles form a coherent story and whether comparisons, sequences and causal claims use appropriate relationships. Map the raw copy with `copy-map.json`, run `check_manuscript_copy.py`, disclose any additions as `"origin": "added"` for explicit user approval (`copy-approval.json`), and pass `""` for intentionally empty slots. Fill a gap in a production copy before making the deck. [Matching and extensions](../ppt-design-system/references/element-compilation.en.md#3-read-match-and-extend) · [Copy fidelity check](../ppt-design-system/references/workflow.en.md#copy-fidelity-check)
 
 ## Make: edit and export
 
-Provide a reviewed pack, confirmed manuscript and required content images. Choose the local editor or an offline artifact.
+Provide a reviewed pack, confirmed manuscript and required content images. Choose the local editor or an offline artifact. For batch verification, pass `--original`, `--copy-map`, and `--approval` alongside `--verify-html` (and declare `font_substitution` in `inherited-layout.json` when host fonts differ).
 
 > Open the local editor using this pack and confirmed copy. I will change text and images, then download PPTX and PDF from that page.
 

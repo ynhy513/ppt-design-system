@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "source_sha256": "0bd250d7428522c6669da4501a1606d745d7ad5c21bfe8b379fe1cb5ca558194",
+  "source_kind": "markdown",
+  "pages": 1,
+  "objects": {"p1-o1": {"page": 1, "object": 1, "kind": "MARKDOWN_SPECIFICATION", "tokens": ["title-and-note"]}},
+  "tokens": {"title-and-note": {"kind": "type", "value": {"font": "sans-serif", "align": "left"}}}
+}

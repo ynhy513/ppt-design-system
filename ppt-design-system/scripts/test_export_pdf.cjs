@@ -8,6 +8,31 @@ const { promisify } = require('node:util');
 
 const run = promisify(execFile);
 
+test('nontransparent RGB lines share the threshold in Chromium replay and PDF print', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'deck-stroke-'));
+  const input = join(folder, 'replay.html'), output = join(folder, 'deck.pdf');
+  const runReplay = () => run(process.execPath, [join(__dirname, 'audit_replay.cjs'), input]);
+  const runPdf = () => run(process.execPath, [join(__dirname, 'export_pdf.cjs'), input, output]);
+  const slide = (color, opacity = 1) => writeFile(input, `<style>body{margin:0}article{width:100%;aspect-ratio:16/9}</style>
+    <main><article id="p1"><svg class="vector" data-layer="probe" width="100%" height="100">
+    <line x1="10%" y1="50" x2="90%" y2="50" stroke="${color}" stroke-opacity="${opacity}"
+    stroke-width=".3" vector-effect="non-scaling-stroke"/></svg></article></main>`);
+  try {
+    for (const color of ['rgb(255,0,0)', 'rgb(0,255,0)', 'rgb(0,0,255)', 'rgba(255,0,0,.5)']) {
+      await slide(color);
+      await assert.rejects(runReplay, error => error.code === 2 &&
+        JSON.parse(error.stdout).checks.every(check => check.issues.some(issue => issue.includes('stroke_too_thin'))));
+    }
+    await assert.rejects(runPdf, error => error.code === 2 && /stroke_too_thin/.test(error.stderr));
+    await assert.rejects(readFile(output), {code: 'ENOENT'});
+    for (const [color, opacity] of [['rgba(255,0,0,0)', 1], ['rgb(0,255,0)', 0]]) {
+      await slide(color, opacity);
+      assert.equal(JSON.parse((await runReplay()).stdout).passed, true);
+      await runPdf();
+    }
+  } finally { await rm(folder, {recursive: true, force: true}); }
+});
+
 test('PDF uses the same fixed-asset byte requirement as the replay audit', async () => {
   const {createHash}=require('node:crypto');
   const folder=await mkdtemp(join(tmpdir(),'deck-fixed-pdf-'));

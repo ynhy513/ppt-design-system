@@ -12,6 +12,7 @@ from make_deck import make
 from package_design import check_directory, check_zip
 from style_catalog import catalog
 from test_design_replay import design_system
+from test_pack_diagnostics import package
 
 
 def test_fixed_pdf_vector_derivative_requires_catalog_source_link(tmp_path, design_system):
@@ -29,17 +30,41 @@ def test_fixed_pdf_vector_derivative_requires_catalog_source_link(tmp_path, desi
     grammar={'version':1,'source_sha256':source_hash,'elements':{'mark':{'kind':'image','family':'main',
         'status':'inherited','objects':['p1-vectors'],'tokens':['vectors'],'relations':['comparison'],'use':'Identity mark'}},
         'recipes':{'one':{'pattern':'editorial','relation':'comparison','focus':'title',
+            'layout':'Title and identity mark','density':'medium','weight':'medium',
             'fields':{'title':'title'},'items':[],'limits':{'title':50},'use_elements':{'mark':['title','mark']}}}}
     manifest={'version':1,'source_sha256':source_hash,'objects':[],'derivatives':[
         {'file':'mark.png','sha256':fingerprint,'sources':['p1-vectors'],'treatment':'Reviewed path-group render'}]}
     for name,value in [('design-system',design_system),('element-catalog',catalog),('style-grammar',grammar)]:
         (pack/(name+'.json')).write_text(json.dumps(value))
     (pack/'STYLE.md').write_text('# Synthetic PDF derivative test\n')
-    (assets/'assets-manifest.json').write_text(json.dumps(manifest))
+    manifest_path = assets / 'assets-manifest.json'
+    manifest_path.write_text(json.dumps(manifest))
     assert check_directory(pack,None)==[]
+    derivative = manifest['derivatives'].pop()
+    manifest_path.write_text(json.dumps(manifest))
+    output = tmp_path / 'vector.zip'
+    missing = package(pack, '--out', output)
+    assert missing.returncode == 2 and not output.exists()
+    diagnostic = next(line for line in missing.stderr.splitlines()
+                      if line.startswith('- Design asset has no matching manifest entry: mark.png'))
+    for fragment in ('fixed_assets/mark', 'evidence/main-page', 'object_id=p1-vectors', 'original or derivative',
+                     'assets/assets-manifest.json', 'sources', 'file', 'sha256'):
+        assert fragment in diagnostic, diagnostic
+    assert 'Keep the corresponding original object record' not in diagnostic
+
+    manifest['derivatives'].append(derivative)
+    manifest_path.write_text(json.dumps(manifest))
+    restored = package(pack, '--out', output)
+    assert restored.returncode == 0, restored.stderr
+    reread = package(output)
+    assert reread.returncode == 0, reread.stderr
+
     manifest['derivatives'][0]['sources']=[]
-    (assets/'assets-manifest.json').write_text(json.dumps(manifest))
-    assert any('Fixed PDF derivative has no catalog source link' in e for e in check_directory(pack,None))
+    manifest_path.write_text(json.dumps(manifest))
+    invalid_output = tmp_path / 'unlinked.zip'
+    unlinked = package(pack, '--out', invalid_output)
+    assert unlinked.returncode == 2 and not invalid_output.exists()
+    assert 'Fixed PDF derivative has no catalog source link: mark.png' in unlinked.stderr
 
 
 def test_package_keeps_native_tiff_with_png_derivative(tmp_path, design_system):
@@ -84,6 +109,7 @@ def test_package_keeps_native_tiff_with_png_derivative(tmp_path, design_system):
                    "use": "Place the accent next to the title."}},
         "recipes": {"editorial": {
             "pattern": "editorial", "relation": "comparison", "focus": "title",
+            "layout": "Title and accent", "density": "medium", "weight": "medium",
             "use_elements": {"accent": ["title", "accent"]},
             "fields": {"title": "title"}, "items": [], "limits": {"title": 30},
         }}}
